@@ -1,0 +1,67 @@
+import pytest
+
+from basket_system.structures import ItemCooccurrenceGraph, TopKHeap, apriori_frequent_itemsets
+
+BASKETS = [{"bread", "butter", "milk"}, {"bread", "butter"}, {"bread", "butter", "jam"}, {"milk"}]
+
+
+@pytest.fixture
+def graph():
+    return ItemCooccurrenceGraph.from_baskets(BASKETS)
+
+
+def test_heap_keeps_top_k_with_alphabetical_ties():
+    data = [(5, "e"), (1, "a"), (9, "z"), (5, "b"), (7, "c")]
+    assert TopKHeap.top_k(data, 3) == [("z", 9), ("c", 7), ("b", 5)]
+
+
+def test_heap_rejects_bad_k():
+    with pytest.raises(ValueError):
+        TopKHeap(0)
+
+
+def test_graph_counts(graph):
+    assert graph.n_baskets == 4
+    assert graph.weight("bread", "butter") == 3
+    assert graph.weight("butter", "bread") == 3          # undirected
+    # bread-butter, bread-milk, butter-milk, bread-jam, butter-jam
+    assert graph.edge_count == 5
+    assert set(graph.neighbours("bread")) == {"butter", "milk", "jam"}
+
+
+def test_metrics(graph):
+    assert graph.support("bread", "butter") == pytest.approx(3 / 4)
+    assert graph.confidence("milk", "bread") == pytest.approx(1 / 2)
+    assert graph.lift("bread", "butter") == pytest.approx(1 / (3 / 4))
+
+
+def test_top_pairs_and_neighbours(graph):
+    assert graph.top_pairs(1) == [(("bread", "butter"), 3)]
+    assert graph.top_neighbours("bread", 1) == [("butter", 3)]
+
+
+def test_recommend_excludes_seed(graph):
+    recs = graph.recommend(["bread"], k=3)
+    assert recs[0].item == "butter"
+    assert all(r.item != "bread" for r in recs)
+
+
+def test_bfs_and_components():
+    g = ItemCooccurrenceGraph.from_baskets([{"a", "b"}, {"b", "c"}, {"x", "y"}])
+    assert g.bfs_related("a", max_depth=1) == [("b", 1)]
+    assert g.bfs_related("a", max_depth=2) == [("b", 1), ("c", 2)]
+    assert g.connected_components() == [["a", "b", "c"], ["x", "y"]]
+
+
+def test_remove_basket_is_inverse_of_add(graph):
+    graph.remove_basket({"bread", "butter", "jam"})
+    assert graph.weight("bread", "butter") == 2
+    assert "jam" not in graph
+    assert graph.n_baskets == 3
+
+
+def test_apriori():
+    levels = apriori_frequent_itemsets(BASKETS, min_support_count=2, max_size=3)
+    assert levels[1][("bread",)] == 3
+    assert levels[2] == {("bread", "butter"): 3}
+    assert 3 not in levels        # no triple appears in 2+ baskets

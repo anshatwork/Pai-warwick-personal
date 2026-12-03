@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+output/
+
+# Local Claude / agent instructions
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+SKILL.md

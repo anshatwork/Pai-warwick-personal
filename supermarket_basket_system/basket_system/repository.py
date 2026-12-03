@@ -1,0 +1,264 @@
+"""Data-access layer: every SQL statement the application runs lives here.
+
+This is the *Repository pattern* [R12]: the rest of the code asks for
+"baskets for member 1808" instead of writing SQL, so the storage engine could
+change (SQLite -> PostgreSQL) without touching analytics or UI code.
+
+All queries use ``?`` placeholders [R7]. Results are returned as pandas
+DataFrames (``pd.read_sql_query``) so they can be shown, charted or exported.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+import pandas as pd
+
+from .activity_logger import ActivityLogger
+from .data_cleaner import DataCleaner
+from .database import DatabaseManager
+
+
+class RecordNotFoundError(LookupError):
+    pass
+
+
+class BasketRepository:
+    def __init__(self, db: DatabaseManager, logger: ActivityLogger | None = None) -> None:
+        self.db = db
+        self.logger = logger or ActivityLogger()
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        return self.db.connection
+
+    def _df(self, sql: str, params: tuple | list = ()) -> pd.DataFrame:
+        return pd.read_sql_query(sql, self.conn, params=params)
+
+    # =====================================================================
+    # READ / SEARCH
+    # =====================================================================
+    def filter_lines(self, member_id: int | None = None, item: str | None = None,
+                     start: date | str | None = None, end: date | str | None = None,
+                     min_size: int | None = None, max_size: int | None = None,
+                     month: int | None = None, year: int | None = None,
+                     limit: int | None = 1000) -> pd.DataFrame:
+        """Filter basket lines by any combination of criteria.
+
+        The WHERE clause is built from fixed fragments; user values only ever
+        go into the parameter list, so this is injection-safe.
+        """
+        clauses, params = [], []
+        if member_id is not None:
+            clauses.append("member_id = ?"); params.append(int(member_id))
+        if item:
+            clauses.append("item_name LIKE ?"); params.append(f"%{DataCleaner.normalise_item(item)}%")
+        if start:
+            clauses.append("purchase_date >= ?"); params.append(str(start))
+        if end:
+            clauses.append("purchase_date <= ?"); params.append(str(end))
+        if min_size is not None:
+            clauses.append("basket_size >= ?"); params.append(int(min_size))
+        if max_size is not None:
+            clauses.append("basket_size <= ?"); params.append(int(max_size))
+        if month is not None:
+            clauses.append("CAST(strftime('%m', purchase_date) AS INTEGER) = ?"); params.append(int(month))
+        if year is not None:
+            clauses.append("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?"); params.append(int(year))
+
+        sql = "SELECT * FROM v_basket_lines"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY purchase_date, member_id, item_name"
+        if limit:
+            sql += " LIMIT ?"; params.append(int(limit))
+        return self._df(sql, params)
+
+    def get_basket(self, transaction_id: int) -> pd.DataFrame:
+        df = self._df("SELECT * FROM v_basket_lines WHERE transaction_id = ?", (int(transaction_id),))
+        if df.empty:
+            raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
+        return df
+
+    def find_transaction_id(self, member_id: int, purchase_date: str) -> int | None:
+        row = self.conn.execute(
+            "SELECT transaction_id FROM transactions WHERE member_id = ? AND purchase_date = ?",
+            (int(member_id), str(purchase_date))).fetchone()
+        return None if row is None else int(row["transaction_id"])
+
+    def all_baskets(self) -> dict[int, set[str]]:
+        """transaction_id -> set of item names. Feeds the graph/Apriori algorithms."""
+        baskets: dict[int, set[str]] = {}
+        for tx, name in self.conn.execute(
+                "SELECT bi.transaction_id, i.item_name FROM basket_items bi "
+                "JOIN items i ON i.item_id = bi.item_id"):
+            baskets.setdefault(tx, set()).add(name)
+        return baskets
+
+    def item_names(self) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT item_name FROM items ORDER BY item_name")]
+
+    def run_select(self, sql: str, params: tuple = ()) -> pd.DataFrame:
+        """Run a user-supplied *read-only* query.
+
+        ``PRAGMA query_only`` makes SQLite itself reject any write, which is a
+        stronger guard than checking the text of the query [R7].
+        """
+        stripped = sql.strip().rstrip(";")
+        if ";" in stripped:
+            raise ValueError("Only a single statement is allowed")
+        if not stripped.lower().startswith(("select", "with")):
+            raise ValueError("Only SELECT / WITH queries are allowed here")
+        self.conn.execute("PRAGMA query_only = ON")
+        try:
+            return self._df(stripped, params)
+        except (pd.errors.DatabaseError, sqlite3.Error) as exc:
+            raise ValueError(f"Query failed: {exc}") from exc
+        finally:
+            self.conn.execute("PRAGMA query_only = OFF")
+
+    # =====================================================================
+    # SUMMARY QUERIES
+    # =====================================================================
+    def counts(self) -> dict[str, int]:
+        row = self.conn.execute(
+            """SELECT (SELECT COALESCE(SUM(quantity), 0) FROM basket_items) AS total_records,
+                      (SELECT COUNT(*) FROM basket_items)          AS basket_lines,
+                      (SELECT COUNT(*) FROM members)               AS unique_members,
+                      (SELECT COUNT(*) FROM items)                 AS unique_items,
+                      (SELECT COUNT(*) FROM transactions)          AS baskets""").fetchone()
+        return dict(row)
+
+    def item_frequencies(self, ascending: bool = False, limit: int | None = None) -> pd.DataFrame:
+        sql = f"""SELECT i.item_name,
+                         COUNT(DISTINCT bi.transaction_id) AS baskets_containing,
+                         SUM(bi.quantity)                  AS units
+                  FROM basket_items bi JOIN items i ON i.item_id = bi.item_id
+                  GROUP BY i.item_id
+                  ORDER BY baskets_containing {'ASC' if ascending else 'DESC'}, i.item_name"""
+        return self._df(sql + (" LIMIT ?" if limit else ""), (limit,) if limit else ())
+
+    def member_activity(self, limit: int | None = None) -> pd.DataFrame:
+        sql = """SELECT t.member_id,
+                        COUNT(DISTINCT t.transaction_id) AS baskets,
+                        SUM(bi.quantity)                 AS items_purchased
+                 FROM transactions t JOIN basket_items bi ON bi.transaction_id = t.transaction_id
+                 GROUP BY t.member_id
+                 ORDER BY baskets DESC, items_purchased DESC, t.member_id"""
+        return self._df(sql + (" LIMIT ?" if limit else ""), (limit,) if limit else ())
+
+    def activity_over_time(self, period: str = "month") -> pd.DataFrame:
+        fmt = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}[period]
+        return self._df(
+            f"""SELECT strftime('{fmt}', purchase_date) AS period,
+                       COUNT(*) AS baskets
+                FROM transactions GROUP BY period ORDER BY period""")
+
+    def basket_sizes(self) -> pd.DataFrame:
+        return self._df(
+            """SELECT transaction_id, member_id, purchase_date, COUNT(*) AS basket_size
+               FROM basket_items JOIN transactions USING (transaction_id)
+               GROUP BY transaction_id""")
+
+    def sql_top_pairs(self, limit: int = 10) -> pd.DataFrame:
+        """Pure-SQL self-join version of 'items bought together'.
+
+        Kept as a baseline to compare against the graph algorithm in the
+        report: the self-join is O(sum of b^2) every time it runs, while the
+        graph pays that cost once at build time.
+        """
+        return self._df(
+            """SELECT a.item_name AS item_a, b.item_name AS item_b, COUNT(*) AS baskets
+               FROM basket_items x
+               JOIN basket_items y ON x.transaction_id = y.transaction_id AND x.item_id < y.item_id
+               JOIN items a ON a.item_id = x.item_id
+               JOIN items b ON b.item_id = y.item_id
+               GROUP BY x.item_id, y.item_id
+               ORDER BY baskets DESC, item_a, item_b LIMIT ?""", (limit,))
+
+    # =====================================================================
+    # CREATE / UPDATE / DELETE
+    # =====================================================================
+    def _item_id(self, name: str, create: bool = False) -> int:
+        name = DataCleaner.normalise_item(name)
+        if not name:
+            raise ValueError("Item name cannot be empty")
+        if create:
+            self.conn.execute("INSERT OR IGNORE INTO items(item_name) VALUES (?)", (name,))
+        row = self.conn.execute("SELECT item_id FROM items WHERE item_name = ?", (name,)).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"Unknown item '{name}'")
+        return int(row["item_id"])
+
+    def add_basket_item(self, member_id: int, purchase_date: str, item: str, quantity: int = 1) -> int:
+        """Add an item to a member's basket for a date (creating member/basket if needed).
+
+        Returns the transaction_id. Adding an item already in the basket
+        increases its quantity (UPSERT) [R7].
+        """
+        if quantity < 1:
+            raise ValueError("Quantity must be at least 1")
+        purchase_date = str(pd.to_datetime(purchase_date).date())
+        with self.conn:
+            self.conn.execute("INSERT OR IGNORE INTO members(member_id) VALUES (?)", (int(member_id),))
+            self.conn.execute(
+                "INSERT OR IGNORE INTO transactions(member_id, purchase_date) VALUES (?, ?)",
+                (int(member_id), purchase_date))
+            tx = self.find_transaction_id(member_id, purchase_date)
+            item_id = self._item_id(item, create=True)
+            self.conn.execute(
+                "INSERT INTO basket_items(transaction_id, item_id, quantity) VALUES (?, ?, ?) "
+                "ON CONFLICT(transaction_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity",
+                (tx, item_id, int(quantity)))
+        self.logger.action(f"ADD item='{item}' qty={quantity} member={member_id} date={purchase_date}")
+        return tx
+
+    def update_quantity(self, transaction_id: int, item: str, quantity: int) -> None:
+        if quantity < 1:
+            raise ValueError("Quantity must be at least 1 (delete the line instead)")
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE basket_items SET quantity = ? WHERE transaction_id = ? AND item_id = ?",
+                (int(quantity), int(transaction_id), self._item_id(item)))
+        if cur.rowcount == 0:
+            raise RecordNotFoundError("That item is not in that basket")
+        self.logger.action(f"UPDATE tx={transaction_id} item='{item}' qty={quantity}")
+
+    def rename_item(self, old_name: str, new_name: str) -> None:
+        """Fix an inconsistent product name everywhere at once (one row in `items`)."""
+        new_name = DataCleaner.normalise_item(new_name)
+        with self.conn:
+            self.conn.execute("UPDATE items SET item_name = ? WHERE item_id = ?",
+                              (new_name, self._item_id(old_name)))
+        self.logger.action(f"RENAME item '{old_name}' -> '{new_name}'")
+
+    def move_basket_date(self, transaction_id: int, new_date: str) -> None:
+        new_date = str(pd.to_datetime(new_date).date())
+        with self.conn:
+            cur = self.conn.execute("UPDATE transactions SET purchase_date = ? WHERE transaction_id = ?",
+                                    (new_date, int(transaction_id)))
+        if cur.rowcount == 0:
+            raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
+        self.logger.action(f"UPDATE tx={transaction_id} date -> {new_date}")
+
+    def delete_basket_item(self, transaction_id: int, item: str) -> None:
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM basket_items WHERE transaction_id = ? AND item_id = ?",
+                                    (int(transaction_id), self._item_id(item)))
+            if cur.rowcount == 0:
+                raise RecordNotFoundError("That item is not in that basket")
+            # A basket with no items is meaningless: remove it too.
+            self.conn.execute(
+                "DELETE FROM transactions WHERE transaction_id = ? AND NOT EXISTS "
+                "(SELECT 1 FROM basket_items WHERE transaction_id = ?)",
+                (int(transaction_id), int(transaction_id)))
+        self.logger.action(f"DELETE item='{item}' from tx={transaction_id}")
+
+    def delete_basket(self, transaction_id: int) -> None:
+        with self.conn:  # basket_items rows go too, via ON DELETE CASCADE [R8]
+            cur = self.conn.execute("DELETE FROM transactions WHERE transaction_id = ?",
+                                    (int(transaction_id),))
+        if cur.rowcount == 0:
+            raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
+        self.logger.action(f"DELETE basket tx={transaction_id}")
