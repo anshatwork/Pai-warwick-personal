@@ -19,3 +19,19 @@ class ItemFrequency(BaseModel):
     item_name: str
     baskets_containing: int
     units: int
+
+
+class MemberActivity(BaseModel):
+    member_id: int
+    baskets: int
+    items_purchased: int
+
+
+class PeriodCount(BaseModel):
+    period: str
+    baskets: int
+
+
+class BasketSizeCount(BaseModel):
+    basket_size: int
+    baskets: int

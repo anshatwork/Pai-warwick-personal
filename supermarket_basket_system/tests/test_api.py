@@ -67,3 +67,21 @@ def test_items_rejects_bad_query(client):
 def test_empty_database_returns_zero_counts(tmp_path):
     body = client_for(make_config(tmp_path)).get("/api/summary").json()
     assert body["baskets"] == 0
+
+
+def test_top_members(client):
+    body = client.get("/api/members/top", params={"limit": 2}).json()
+    assert body == [{"member_id": 1, "baskets": 2, "items_purchased": 6},
+                    {"member_id": 2, "baskets": 1, "items_purchased": 2}]
+
+
+def test_activity_by_month_and_bad_period(client):
+    assert client.get("/api/activity").json() == [{"period": "2015-01", "baskets": 3},
+                                                  {"period": "2015-02", "baskets": 1}]
+    assert client.get("/api/activity", params={"period": "week"}).status_code == 422
+
+
+def test_basket_sizes(client):
+    assert client.get("/api/basket-sizes").json() == [{"basket_size": 1, "baskets": 1},
+                                                      {"basket_size": 2, "baskets": 1},
+                                                      {"basket_size": 3, "baskets": 2}]
