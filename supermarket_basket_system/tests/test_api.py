@@ -85,3 +85,38 @@ def test_basket_sizes(client):
     assert client.get("/api/basket-sizes").json() == [{"basket_size": 1, "baskets": 1},
                                                       {"basket_size": 2, "baskets": 1},
                                                       {"basket_size": 3, "baskets": 2}]
+
+
+def total(client, **params) -> int:
+    return client.get("/api/records", params=params).json()["total"]
+
+
+def test_records_filters(client):
+    assert total(client) == 9
+    assert total(client, member_id=1) == 6
+    assert total(client, item="BUTTER") == 3
+    assert total(client, start="2015-01-02") == 4
+    assert total(client, month=2, year=2015) == 1
+    assert total(client, min_size=3) == 6
+    assert total(client, member_id=1, start="2015-01-02", end="2015-01-31") == 3
+
+
+def test_records_paging_has_no_gaps_or_overlaps(client):
+    pages = [client.get("/api/records", params={"limit": 4, "offset": o}).json() for o in (0, 4, 8)]
+    lines = [(r["transaction_id"], r["item_name"]) for page in pages for r in page["items"]]
+    assert [len(p["items"]) for p in pages] == [4, 4, 1]
+    assert len(set(lines)) == 9
+    assert pages[0]["items"][0]["purchase_date"] == "2015-01-01"
+
+
+def test_records_rejects_bad_filters(client):
+    for params in ({"start": "2015-02-01", "end": "2015-01-01"}, {"min_size": 3, "max_size": 2},
+                   {"month": 13}, {"start": "21-07-2015"}, {"limit": 501}, {"offset": -1}):
+        assert client.get("/api/records", params=params).status_code == 422, params
+
+
+def test_get_basket_and_missing_basket(client):
+    first = client.get("/api/records", params={"member_id": 1, "limit": 1}).json()["items"][0]
+    basket = client.get(f"/api/baskets/{first['transaction_id']}").json()
+    assert sorted(r["item_name"] for r in basket) == ["bread", "butter", "milk"]
+    assert client.get("/api/baskets/9999").status_code == 404

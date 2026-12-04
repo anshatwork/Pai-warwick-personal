@@ -35,3 +35,19 @@ class PeriodCount(BaseModel):
 class BasketSizeCount(BaseModel):
     basket_size: int
     baskets: int
+
+
+class BasketLine(BaseModel):
+    transaction_id: int
+    member_id: int
+    purchase_date: str
+    item_name: str
+    quantity: int
+    basket_size: int
+
+
+class RecordPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[BasketLine]

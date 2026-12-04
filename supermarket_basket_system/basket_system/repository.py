@@ -39,15 +39,15 @@ class BasketRepository:
     # =====================================================================
     # READ / SEARCH
     # =====================================================================
-    def filter_lines(self, member_id: int | None = None, item: str | None = None,
-                     start: date | str | None = None, end: date | str | None = None,
-                     min_size: int | None = None, max_size: int | None = None,
-                     month: int | None = None, year: int | None = None,
-                     limit: int | None = 1000) -> pd.DataFrame:
-        """Filter basket lines by any combination of criteria.
+    @staticmethod
+    def _where(member_id: int | None = None, item: str | None = None,
+               start: date | str | None = None, end: date | str | None = None,
+               min_size: int | None = None, max_size: int | None = None,
+               month: int | None = None, year: int | None = None) -> tuple[str, list]:
+        """Build a WHERE clause for v_basket_lines from optional filters.
 
-        The WHERE clause is built from fixed fragments; user values only ever
-        go into the parameter list, so this is injection-safe.
+        The clause is assembled from fixed fragments; user values only ever
+        go into the parameter list, so this is injection-safe [R7].
         """
         clauses, params = [], []
         if member_id is not None:
@@ -66,14 +66,27 @@ class BasketRepository:
             clauses.append("CAST(strftime('%m', purchase_date) AS INTEGER) = ?"); params.append(int(month))
         if year is not None:
             clauses.append("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?"); params.append(int(year))
+        return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
-        sql = "SELECT * FROM v_basket_lines"
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY purchase_date, member_id, item_name"
-        if limit:
-            sql += " LIMIT ?"; params.append(int(limit))
+    def filter_lines(self, member_id: int | None = None, item: str | None = None,
+                     start: date | str | None = None, end: date | str | None = None,
+                     min_size: int | None = None, max_size: int | None = None,
+                     month: int | None = None, year: int | None = None,
+                     limit: int | None = 1000, offset: int = 0) -> pd.DataFrame:
+        """Filter basket lines by any combination of criteria, one page at a time."""
+        where, params = self._where(member_id, item, start, end, min_size, max_size, month, year)
+        sql = "SELECT * FROM v_basket_lines" + where
+        # transaction_id breaks ties so every page has a stable, repeatable order.
+        sql += " ORDER BY purchase_date, member_id, transaction_id, item_name"
+        if limit or offset:
+            sql += " LIMIT ? OFFSET ?"  # SQLite needs a LIMIT before OFFSET; -1 means no limit
+            params += [int(limit) if limit else -1, int(offset)]
         return self._df(sql, params)
+
+    def count_lines(self, **filters) -> int:
+        """Number of lines matching the same filters as filter_lines (for paging)."""
+        where, params = self._where(**filters)
+        return int(self.conn.execute(f"SELECT COUNT(*) FROM v_basket_lines{where}", params).fetchone()[0])
 
     def get_basket(self, transaction_id: int) -> pd.DataFrame:
         df = self._df("SELECT * FROM v_basket_lines WHERE transaction_id = ?", (int(transaction_id),))
