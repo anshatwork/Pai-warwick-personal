@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from basket_system import __version__
 
-from .routers import health
+from .routers import analytics, health
 
 # Origins of local frontend dev servers allowed to call the API (Vite, CRA).
 DEFAULT_ORIGINS = ["http://localhost:5173", "http://localhost:3000"]
@@ -25,6 +25,7 @@ def create_app(allowed_origins: list[str] | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router, prefix="/api")
+    app.include_router(analytics.router, prefix="/api")
     return app
 
 

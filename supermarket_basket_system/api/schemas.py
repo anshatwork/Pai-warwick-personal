@@ -1,0 +1,21 @@
+"""Response models. FastAPI validates outgoing data against these and lists
+them in the OpenAPI docs, which gives the frontend a fixed contract."""
+
+from pydantic import BaseModel
+
+
+class Summary(BaseModel):
+    total_records: int
+    basket_lines: int
+    unique_members: int
+    unique_items: int
+    baskets: int
+    avg_items_per_basket: float
+    median_items_per_basket: float
+    largest_basket: int
+
+
+class ItemFrequency(BaseModel):
+    item_name: str
+    baskets_containing: int
+    units: int

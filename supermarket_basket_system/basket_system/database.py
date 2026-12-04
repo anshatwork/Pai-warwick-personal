@@ -20,10 +20,15 @@ from .activity_logger import ActivityLogger
 
 class DatabaseManager:
     def __init__(self, db_path: Path | str, schema_path: Path,
-                 logger: ActivityLogger | None = None) -> None:
+                 logger: ActivityLogger | None = None, check_same_thread: bool = True) -> None:
         self.db_path = db_path
         self.schema_path = Path(schema_path)
         self.logger = logger or ActivityLogger()
+        # The web API opens one connection per request, but FastAPI may run the
+        # dependency and the endpoint on different worker threads. Each
+        # connection is still used by one request at a time, so the check can
+        # be relaxed there [R7].
+        self.check_same_thread = check_same_thread
         self._conn: sqlite3.Connection | None = None
 
     # ---- connection lifecycle ---------------------------------------------
@@ -32,7 +37,7 @@ class DatabaseManager:
         if self._conn is None:
             if str(self.db_path) != ":memory:":
                 Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-            self._conn = sqlite3.connect(self.db_path)
+            self._conn = sqlite3.connect(self.db_path, check_same_thread=self.check_same_thread)
             self._conn.row_factory = sqlite3.Row
             self._conn.execute("PRAGMA foreign_keys = ON")
         return self._conn
