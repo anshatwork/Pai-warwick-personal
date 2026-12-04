@@ -118,3 +118,15 @@ class DateUpdate(BaseModel):
 
 class ItemRename(BaseModel):
     new_name: str = Field(min_length=1, max_length=100)
+
+
+class ImportReport(BaseModel):
+    """What the cleaning pipeline did, so the frontend can show it after a reload."""
+    rows_in: int
+    missing_dropped: int
+    invalid_member_dropped: int
+    invalid_date_dropped: int
+    exact_duplicate_rows: int
+    rows_out: int
+    policy: str
+    baskets: int
