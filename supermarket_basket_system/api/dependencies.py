@@ -11,6 +11,7 @@ from functools import lru_cache
 from fastapi import Depends
 
 from basket_system.activity_logger import ActivityLogger
+from basket_system.algorithm_service import AlgorithmService
 from basket_system.analytics import BasketAnalytics
 from basket_system.config import AppConfig
 from basket_system.database import DatabaseManager
@@ -37,3 +38,10 @@ def get_repository(config: AppConfig = Depends(get_config)) -> Iterator[BasketRe
 
 def get_analytics(repo: BasketRepository = Depends(get_repository)) -> BasketAnalytics:
     return BasketAnalytics(repo)
+
+
+def get_algorithms(repo: BasketRepository = Depends(get_repository)) -> AlgorithmService:
+    """The co-occurrence graph is built lazily on first use, so routes that do
+    not need it pay nothing. It is rebuilt per request, which keeps it in step
+    with CRUD edits at the cost of an O(B * m^2) build each time."""
+    return AlgorithmService(repo, repo.logger)

@@ -51,3 +51,48 @@ class RecordPage(BaseModel):
     limit: int
     offset: int
     items: list[BasketLine]
+
+
+class AlsoBought(BaseModel):
+    item: str
+    co_baskets: int
+    confidence: float
+    lift: float
+
+
+class Recommendation(BaseModel):
+    item: str
+    score: float
+    co_baskets: int
+    lift: float
+
+
+class ItemPair(BaseModel):
+    item_a: str
+    item_b: str
+    baskets: int
+    support: float
+    lift: float
+
+
+class PairCheck(BaseModel):
+    item_a: str
+    item_b: str
+    co_baskets: int
+    support: float
+    confidence_a_to_b: float
+    confidence_b_to_a: float
+    lift: float
+    often_bought_together: bool
+
+
+class RelatedItem(BaseModel):
+    item: str
+    hops_from_start: int
+
+
+class Itemset(BaseModel):
+    size: int
+    itemset: str
+    baskets: int
+    support: float

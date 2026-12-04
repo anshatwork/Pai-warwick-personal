@@ -120,3 +120,43 @@ def test_get_basket_and_missing_basket(client):
     basket = client.get(f"/api/baskets/{first['transaction_id']}").json()
     assert sorted(r["item_name"] for r in basket) == ["bread", "butter", "milk"]
     assert client.get("/api/baskets/9999").status_code == 404
+
+
+# Tiny dataset baskets: {bread, butter, milk}, {bread, butter}, {bread, butter, jam}, {milk}.
+def test_also_bought_ranks_butter_first_for_bread(client):
+    body = client.get("/api/items/BREAD/also-bought", params={"k": 2}).json()
+    assert body[0] == {"item": "butter", "co_baskets": 3, "confidence": 1.0, "lift": 1.333}
+    assert len(body) == 2
+
+
+def test_unknown_item_is_404(client):
+    assert client.get("/api/items/caviar/also-bought").status_code == 404
+    assert client.get("/api/pairs/check", params={"a": "bread", "b": "caviar"}).status_code == 404
+    assert client.get("/api/recommendations", params={"items": "caviar"}).status_code == 404
+
+
+def test_recommendations_and_missing_items_param(client):
+    body = client.get("/api/recommendations", params={"items": ["milk"]}).json()
+    assert {r["item"] for r in body} == {"bread", "butter"}
+    assert body[0]["score"] == 0.5
+    assert client.get("/api/recommendations").status_code == 422
+
+
+def test_top_pairs_and_pair_check(client):
+    assert client.get("/api/pairs/top", params={"k": 1}).json() == [
+        {"item_a": "bread", "item_b": "butter", "baskets": 3, "support": 0.75, "lift": 1.333}]
+    check = client.get("/api/pairs/check", params={"a": "bread", "b": "butter"}).json()
+    assert check["often_bought_together"] is True
+    assert client.get("/api/pairs/check", params={"a": "milk", "b": "jam"}).json()["co_baskets"] == 0
+
+
+def test_related_items_bfs_order(client):
+    body = client.get("/api/items/milk/related", params={"depth": 2, "min_weight": 1}).json()
+    assert body == [{"item": "bread", "hops_from_start": 1}, {"item": "butter", "hops_from_start": 1},
+                    {"item": "jam", "hops_from_start": 2}]
+
+
+def test_frequent_itemsets(client):
+    body = client.get("/api/itemsets", params={"min_support": 2}).json()
+    assert body == [{"size": 2, "itemset": "bread + butter", "baskets": 3, "support": 0.75}]
+    assert client.get("/api/itemsets", params={"max_size": 9}).status_code == 422
