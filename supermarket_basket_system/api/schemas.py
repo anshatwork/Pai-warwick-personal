@@ -1,7 +1,9 @@
 """Response models. FastAPI validates outgoing data against these and lists
 them in the OpenAPI docs, which gives the frontend a fixed contract."""
 
-from pydantic import BaseModel
+from datetime import date
+
+from pydantic import BaseModel, Field
 
 
 class Summary(BaseModel):
@@ -96,3 +98,23 @@ class Itemset(BaseModel):
     itemset: str
     baskets: int
     support: float
+
+
+# ---- request bodies for edits ----------------------------------------------
+class NewBasketItem(BaseModel):
+    member_id: int = Field(ge=1)
+    purchase_date: date
+    item: str = Field(min_length=1, max_length=100)
+    quantity: int = Field(1, ge=1, le=1000)
+
+
+class QuantityUpdate(BaseModel):
+    quantity: int = Field(ge=1, le=1000)
+
+
+class DateUpdate(BaseModel):
+    purchase_date: date
+
+
+class ItemRename(BaseModel):
+    new_name: str = Field(min_length=1, max_length=100)

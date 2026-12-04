@@ -24,6 +24,11 @@ class RecordNotFoundError(LookupError):
     pass
 
 
+class RecordConflictError(ValueError):
+    """An edit would break a UNIQUE rule, e.g. two baskets for one member on
+    one date. Subclasses ValueError so the CLI's existing handler shows it."""
+
+
 class BasketRepository:
     def __init__(self, db: DatabaseManager, logger: ActivityLogger | None = None) -> None:
         self.db = db
@@ -241,16 +246,25 @@ class BasketRepository:
     def rename_item(self, old_name: str, new_name: str) -> None:
         """Fix an inconsistent product name everywhere at once (one row in `items`)."""
         new_name = DataCleaner.normalise_item(new_name)
-        with self.conn:
-            self.conn.execute("UPDATE items SET item_name = ? WHERE item_id = ?",
-                              (new_name, self._item_id(old_name)))
+        if not new_name:
+            raise ValueError("Item name cannot be empty")
+        try:
+            with self.conn:
+                self.conn.execute("UPDATE items SET item_name = ? WHERE item_id = ?",
+                                  (new_name, self._item_id(old_name)))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError(f"An item called '{new_name}' already exists") from exc
         self.logger.action(f"RENAME item '{old_name}' -> '{new_name}'")
 
     def move_basket_date(self, transaction_id: int, new_date: str) -> None:
         new_date = str(pd.to_datetime(new_date).date())
-        with self.conn:
-            cur = self.conn.execute("UPDATE transactions SET purchase_date = ? WHERE transaction_id = ?",
-                                    (new_date, int(transaction_id)))
+        try:
+            with self.conn:
+                cur = self.conn.execute("UPDATE transactions SET purchase_date = ? WHERE transaction_id = ?",
+                                        (new_date, int(transaction_id)))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError(
+                f"That member already has a basket on {new_date}; edit that basket instead") from exc
         if cur.rowcount == 0:
             raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
         self.logger.action(f"UPDATE tx={transaction_id} date -> {new_date}")

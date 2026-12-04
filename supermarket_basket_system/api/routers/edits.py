@@ -1,0 +1,86 @@
+"""Create, update and delete basket data. Each route calls one repository
+method and maps its exceptions to HTTP status codes:
+
+    RecordNotFoundError  -> 404  (no such basket / item)
+    RecordConflictError  -> 409  (edit would duplicate a unique row)
+    ValueError           -> 422  (bad value, e.g. blank name)
+
+Edits are lost if the CSV is imported again, because import rebuilds the tables.
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+
+from basket_system.data_cleaner import DataCleaner
+from basket_system.repository import BasketRepository, RecordConflictError, RecordNotFoundError
+
+from ..dependencies import get_repository
+from ..schemas import BasketLine, DateUpdate, ItemRename, NewBasketItem, QuantityUpdate
+
+router = APIRouter(tags=["edits"])
+
+
+@contextmanager
+def http_errors() -> Iterator[None]:
+    try:
+        yield
+    except RecordNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RecordConflictError as exc:  # before ValueError: it is a subclass
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _basket(repo: BasketRepository, transaction_id: int) -> list[dict]:
+    return repo.get_basket(transaction_id).to_dict(orient="records")
+
+
+@router.post("/baskets/items", response_model=list[BasketLine], status_code=status.HTTP_201_CREATED)
+def add_item(body: NewBasketItem, repo: BasketRepository = Depends(get_repository)) -> list[dict]:
+    """Add an item to a member's basket on a date. Creates the basket if needed;
+    adding an item already in it increases its quantity. Returns the basket."""
+    with http_errors():
+        tx = repo.add_basket_item(body.member_id, body.purchase_date.isoformat(), body.item, body.quantity)
+        return _basket(repo, tx)
+
+
+@router.patch("/baskets/{transaction_id}/items/{item}", response_model=list[BasketLine])
+def set_quantity(transaction_id: int, item: str, body: QuantityUpdate,
+                 repo: BasketRepository = Depends(get_repository)) -> list[dict]:
+    with http_errors():
+        repo.update_quantity(transaction_id, item, body.quantity)
+        return _basket(repo, transaction_id)
+
+
+@router.delete("/baskets/{transaction_id}/items/{item}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_item(transaction_id: int, item: str, repo: BasketRepository = Depends(get_repository)) -> Response:
+    """Removing the last item also removes the basket."""
+    with http_errors():
+        repo.delete_basket_item(transaction_id, item)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/baskets/{transaction_id}", response_model=list[BasketLine])
+def move_basket(transaction_id: int, body: DateUpdate,
+                repo: BasketRepository = Depends(get_repository)) -> list[dict]:
+    with http_errors():
+        repo.move_basket_date(transaction_id, body.purchase_date.isoformat())
+        return _basket(repo, transaction_id)
+
+
+@router.delete("/baskets/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_basket(transaction_id: int, repo: BasketRepository = Depends(get_repository)) -> Response:
+    with http_errors():
+        repo.delete_basket(transaction_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/items/{item}")
+def rename_item(item: str, body: ItemRename, repo: BasketRepository = Depends(get_repository)) -> dict:
+    """Fix a product name everywhere at once (it is stored in one row)."""
+    with http_errors():
+        repo.rename_item(item, body.new_name)
+    return {"item_name": DataCleaner.normalise_item(body.new_name)}

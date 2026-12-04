@@ -1,6 +1,6 @@
 import pytest
 
-from basket_system.repository import RecordNotFoundError
+from basket_system.repository import RecordConflictError, RecordNotFoundError
 
 
 def test_import_counts(app):
@@ -55,3 +55,16 @@ def test_charts_and_exports(app):
     paths = app.generate_all_charts()
     assert all(p.exists() and p.stat().st_size > 0 for p in paths)
     assert app.exporter.to_excel(app.full_report(), "report").exists()
+
+
+def test_edits_that_would_duplicate_a_row_raise_conflict(app):
+    # Renaming onto an existing name, or moving member 1's 01-01 basket onto
+    # their 02-01 basket, used to leak sqlite3.IntegrityError.
+    with pytest.raises(RecordConflictError):
+        app.repo.rename_item("milk", "Bread")
+    tx = app.repo.find_transaction_id(1, "2015-01-01")
+    with pytest.raises(RecordConflictError):
+        app.repo.move_basket_date(tx, "2015-01-02")
+    with pytest.raises(ValueError):
+        app.repo.rename_item("milk", "   ")
+    assert app.repo.counts()["unique_items"] == 4  # nothing changed
