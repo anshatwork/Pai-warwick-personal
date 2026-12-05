@@ -130,3 +130,21 @@ class ImportReport(BaseModel):
     rows_out: int
     policy: str
     baskets: int
+
+
+class RepeatRate(BaseModel):
+    item_name: str
+    buyers: int
+    repeat_buyers: int
+    repeat_rate: float
+
+
+class HubItem(BaseModel):
+    item: str
+    weighted_degree: int
+
+
+class Cluster(BaseModel):
+    cluster: int
+    size: int
+    items: list[str]

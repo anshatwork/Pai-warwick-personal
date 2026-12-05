@@ -112,6 +112,19 @@ class BasketRepository:
     def item_names(self) -> list[str]:
         return [r[0] for r in self.conn.execute("SELECT item_name FROM items ORDER BY item_name")]
 
+    def search_item_names(self, text: str, limit: int = 10) -> list[str]:
+        """Item names containing ``text``; names that start with it come first
+        (for a search box). %, _ and \\ in the text are matched literally."""
+        text = DataCleaner.normalise_item(text)
+        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = self.conn.execute(
+            r"""SELECT item_name FROM items
+                WHERE item_name LIKE ? ESCAPE '\'
+                ORDER BY item_name NOT LIKE ? ESCAPE '\', item_name
+                LIMIT ?""",
+            (f"%{escaped}%", f"{escaped}%", int(limit)))
+        return [r[0] for r in rows]
+
     def run_select(self, sql: str, params: tuple = ()) -> pd.DataFrame:
         """Run a user-supplied *read-only* query.
 

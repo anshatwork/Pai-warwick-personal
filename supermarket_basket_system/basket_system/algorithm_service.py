@@ -86,8 +86,13 @@ class AlgorithmService:
     def hub_items(self, k: int = 10) -> pd.DataFrame:
         return pd.DataFrame(self.graph.most_connected(k), columns=["item", "weighted_degree"])
 
+    def clusters(self, min_weight: int) -> list[list[str]]:
+        """Groups of 2+ items joined by edges of at least ``min_weight`` (DFS), largest first."""
+        comps = [sorted(c) for c in self.graph.connected_components(min_weight) if len(c) > 1]
+        return sorted(comps, key=lambda c: (-len(c), c))
+
     def product_clusters(self, min_weight: int) -> pd.DataFrame:
-        comps = [c for c in self.graph.connected_components(min_weight) if len(c) > 1]
+        comps = self.clusters(min_weight)
         return pd.DataFrame({"cluster": range(1, len(comps) + 1),
                              "size": [len(c) for c in comps],
                              "items": [", ".join(c) for c in comps]})

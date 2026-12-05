@@ -10,7 +10,7 @@ from basket_system.algorithm_service import AlgorithmService
 from basket_system.data_cleaner import DataCleaner
 
 from ..dependencies import get_algorithms
-from ..schemas import AlsoBought, ItemPair, Itemset, PairCheck, Recommendation, RelatedItem
+from ..schemas import AlsoBought, Cluster, HubItem, ItemPair, Itemset, PairCheck, Recommendation, RelatedItem
 
 router = APIRouter(tags=["algorithms"])
 
@@ -91,3 +91,22 @@ def frequent_itemsets(
 ) -> list[dict]:
     """Frequent bundles of 2..max_size items found with Apriori."""
     return algorithms.frequent_itemsets(min_support, max_size, top).to_dict(orient="records")
+
+
+@router.get("/graph/hubs", response_model=list[HubItem])
+def hub_items(
+    k: int = Query(10, ge=1, le=100),
+    algorithms: AlgorithmService = Depends(get_algorithms),
+) -> list[dict]:
+    """Items linked to the most baskets' worth of other items (weighted degree)."""
+    return algorithms.hub_items(k).to_dict(orient="records")
+
+
+@router.get("/graph/clusters", response_model=list[Cluster])
+def product_clusters(
+    min_weight: int = Query(10, ge=1, description="minimum shared baskets for an edge to count"),
+    algorithms: AlgorithmService = Depends(get_algorithms),
+) -> list[Cluster]:
+    """Connected groups of items when weak edges are ignored (iterative DFS)."""
+    return [Cluster(cluster=i, size=len(c), items=c)
+            for i, c in enumerate(algorithms.clusters(min_weight), start=1)]
