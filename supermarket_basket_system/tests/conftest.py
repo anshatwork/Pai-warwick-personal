@@ -12,6 +12,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from fastapi.testclient import TestClient  # noqa: E402
+
+from api.dependencies import get_config  # noqa: E402
+from api.main import create_app  # noqa: E402
 from basket_system.app import BasketApplication  # noqa: E402
 from basket_system.config import AppConfig  # noqa: E402
 
@@ -41,3 +45,28 @@ def app(tmp_path, raw_df) -> BasketApplication:
     application.import_csv()
     yield application
     application.close()
+
+
+# ---- API helpers (shared by the test_api*.py files) ----------------------
+def make_config(tmp_path, csv=None) -> AppConfig:
+    return AppConfig(raw_csv=csv or tmp_path / "none.csv", database=tmp_path / "api.db",
+                     schema=ROOT / "sql" / "schema.sql", export_dir=tmp_path / "exports",
+                     chart_dir=tmp_path / "charts", log_file=tmp_path / "log.txt")
+
+
+def client_for(config: AppConfig) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[get_config] = lambda: config
+    return TestClient(app)
+
+
+@pytest.fixture
+def client(tmp_path, raw_df) -> TestClient:
+    """API backed by a file database loaded with the tiny test dataset."""
+    csv = tmp_path / "tiny.csv"
+    raw_df.to_csv(csv, index=False)
+    config = make_config(tmp_path, csv)
+    loader = BasketApplication(config)
+    loader.import_csv()
+    loader.close()
+    return client_for(config)

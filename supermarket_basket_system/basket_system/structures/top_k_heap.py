@@ -13,7 +13,8 @@ binary min-heap stored in a plain list (children of i at 2i+1 and 2i+2).
 from __future__ import annotations
 
 import heapq
-from typing import Generic, Hashable, TypeVar
+from collections.abc import Hashable
+from typing import Generic, TypeVar
 
 T = TypeVar("T", bound=Hashable)
 
@@ -27,7 +28,7 @@ class _Desc:
     def __init__(self, value) -> None:
         self.value = value
 
-    def __lt__(self, other: "_Desc") -> bool:
+    def __lt__(self, other: _Desc) -> bool:
         return other.value < self.value
 
     def __eq__(self, other: object) -> bool:

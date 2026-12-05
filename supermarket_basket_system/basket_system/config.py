@@ -30,7 +30,7 @@ class AppConfig:
     graph_chart_edges: int = 25
 
     @classmethod
-    def from_file(cls, path: str | Path = PROJECT_ROOT / "config.ini") -> "AppConfig":
+    def from_file(cls, path: str | Path = PROJECT_ROOT / "config.ini") -> AppConfig:
         parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
         if not parser.read(path):
             raise FileNotFoundError(f"Configuration file not found: {path}")

@@ -16,8 +16,8 @@ Complexity per level k: O(N * C(b', k) * k) where b' is the number of
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from itertools import combinations
-from typing import Iterable
 
 Itemset = tuple[str, ...]
 

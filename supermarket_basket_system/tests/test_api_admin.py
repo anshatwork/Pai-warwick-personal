@@ -1,6 +1,6 @@
 import pandas as pd
 
-from .test_api import client, client_for, make_config  # noqa: F401
+from .conftest import client_for, make_config
 
 
 def test_import_needs_confirm(client):

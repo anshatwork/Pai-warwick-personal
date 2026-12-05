@@ -16,7 +16,7 @@ router = APIRouter(tags=["analytics"])
 @router.get("/summary", response_model=Summary)
 def summary(analytics: BasketAnalytics = Depends(get_analytics)) -> Summary:
     overview = analytics.overview()
-    return Summary(**dict(zip(overview["metric"], overview["value"])))
+    return Summary(**dict(zip(overview["metric"], overview["value"], strict=True)))
 
 
 @router.get("/items", response_model=list[ItemFrequency])

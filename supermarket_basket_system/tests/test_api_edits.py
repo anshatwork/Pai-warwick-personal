@@ -1,6 +1,3 @@
-from .test_api import client  # noqa: F401  (fixture: API over the tiny dataset)
-
-
 def basket_of(client, member_id, day):
     rows = client.get("/api/records", params={"member_id": member_id, "start": day, "end": day}).json()
     return rows["items"][0]["transaction_id"]

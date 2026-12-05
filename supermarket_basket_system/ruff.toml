@@ -1,0 +1,11 @@
+# Lint rules shared by local runs (`ruff check .`) and CI.
+target-version = "py311"
+line-length = 120
+
+[lint]
+# pycodestyle, pyflakes, import order, bugbear, pyupgrade
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[lint.flake8-bugbear]
+# FastAPI's documented pattern puts Query()/Depends() in parameter defaults.
+extend-immutable-calls = ["fastapi.Query", "fastapi.Depends", "fastapi.Body", "fastapi.Path"]

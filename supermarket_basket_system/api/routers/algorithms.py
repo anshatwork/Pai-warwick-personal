@@ -10,7 +10,7 @@ from basket_system.algorithm_service import AlgorithmService
 from basket_system.data_cleaner import DataCleaner
 
 from ..dependencies import get_algorithms
-from ..schemas import AlsoBought, Itemset, ItemPair, PairCheck, Recommendation, RelatedItem
+from ..schemas import AlsoBought, ItemPair, Itemset, PairCheck, Recommendation, RelatedItem
 
 router = APIRouter(tags=["algorithms"])
 

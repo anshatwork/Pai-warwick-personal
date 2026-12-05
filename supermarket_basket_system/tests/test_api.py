@@ -1,36 +1,8 @@
-import pytest
 from fastapi.testclient import TestClient
 
-from api.dependencies import get_config
 from api.main import create_app
-from basket_system.app import BasketApplication
-from basket_system.config import AppConfig
 
-from .conftest import ROOT
-
-
-def make_config(tmp_path, csv=None) -> AppConfig:
-    return AppConfig(raw_csv=csv or tmp_path / "none.csv", database=tmp_path / "api.db",
-                     schema=ROOT / "sql" / "schema.sql", export_dir=tmp_path / "exports",
-                     chart_dir=tmp_path / "charts", log_file=tmp_path / "log.txt")
-
-
-def client_for(config: AppConfig) -> TestClient:
-    app = create_app()
-    app.dependency_overrides[get_config] = lambda: config
-    return TestClient(app)
-
-
-@pytest.fixture
-def client(tmp_path, raw_df) -> TestClient:
-    """API backed by a file database loaded with the tiny test dataset."""
-    csv = tmp_path / "tiny.csv"
-    raw_df.to_csv(csv, index=False)
-    config = make_config(tmp_path, csv)
-    loader = BasketApplication(config)
-    loader.import_csv()
-    loader.close()
-    return client_for(config)
+from .conftest import client_for, make_config
 
 
 def test_health():

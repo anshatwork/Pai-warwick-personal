@@ -47,7 +47,7 @@ class DatabaseManager:
             self._conn.close()
             self._conn = None
 
-    def __enter__(self) -> "DatabaseManager":
+    def __enter__(self) -> DatabaseManager:
         return self
 
     def __exit__(self, *exc) -> None:
@@ -85,7 +85,7 @@ class DatabaseManager:
                              ((int(m),) for m in clean["member_id"].unique()))
             conn.executemany("INSERT OR IGNORE INTO items(item_name) VALUES (?)",
                              ((i,) for i in clean["item"].unique()))
-            pairs = set(zip(clean["member_id"].astype(int), dates))
+            pairs = set(zip(clean["member_id"].astype(int), dates, strict=True))
             conn.executemany(
                 "INSERT OR IGNORE INTO transactions(member_id, purchase_date) VALUES (?, ?)",
                 sorted(pairs))
@@ -97,7 +97,7 @@ class DatabaseManager:
 
             rows = (
                 (tx_ids[(int(m), d)], item_ids[i], int(q))
-                for m, d, i, q in zip(clean["member_id"], dates, clean["item"], clean["quantity"])
+                for m, d, i, q in zip(clean["member_id"], dates, clean["item"], clean["quantity"], strict=True)
             )
             conn.executemany(
                 "INSERT INTO basket_items(transaction_id, item_id, quantity) VALUES (?, ?, ?) "

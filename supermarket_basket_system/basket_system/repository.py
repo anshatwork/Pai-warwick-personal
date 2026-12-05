@@ -54,23 +54,18 @@ class BasketRepository:
         The clause is assembled from fixed fragments; user values only ever
         go into the parameter list, so this is injection-safe [R7].
         """
-        clauses, params = [], []
-        if member_id is not None:
-            clauses.append("member_id = ?"); params.append(int(member_id))
-        if item:
-            clauses.append("item_name LIKE ?"); params.append(f"%{DataCleaner.normalise_item(item)}%")
-        if start:
-            clauses.append("purchase_date >= ?"); params.append(str(start))
-        if end:
-            clauses.append("purchase_date <= ?"); params.append(str(end))
-        if min_size is not None:
-            clauses.append("basket_size >= ?"); params.append(int(min_size))
-        if max_size is not None:
-            clauses.append("basket_size <= ?"); params.append(int(max_size))
-        if month is not None:
-            clauses.append("CAST(strftime('%m', purchase_date) AS INTEGER) = ?"); params.append(int(month))
-        if year is not None:
-            clauses.append("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?"); params.append(int(year))
+        conditions = [  # (SQL fragment, value); a condition is used only when its value is given
+            ("member_id = ?", None if member_id is None else int(member_id)),
+            ("item_name LIKE ?", f"%{DataCleaner.normalise_item(item)}%" if item else None),
+            ("purchase_date >= ?", str(start) if start else None),
+            ("purchase_date <= ?", str(end) if end else None),
+            ("basket_size >= ?", None if min_size is None else int(min_size)),
+            ("basket_size <= ?", None if max_size is None else int(max_size)),
+            ("CAST(strftime('%m', purchase_date) AS INTEGER) = ?", None if month is None else int(month)),
+            ("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?", None if year is None else int(year)),
+        ]
+        clauses = [sql for sql, value in conditions if value is not None]
+        params = [value for _, value in conditions if value is not None]
         return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
     def filter_lines(self, member_id: int | None = None, item: str | None = None,

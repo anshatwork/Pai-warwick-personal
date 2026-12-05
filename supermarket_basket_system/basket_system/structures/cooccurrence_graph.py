@@ -32,9 +32,9 @@ Metrics (Agrawal, Imielinski & Swami, 1993 [R24]; lift: Tan et al., 2019 [R26]):
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Iterable
 
 from .top_k_heap import TopKHeap
 
@@ -55,7 +55,7 @@ class ItemCooccurrenceGraph:
 
     # ---- construction / incremental update ------------------------------
     @classmethod
-    def from_baskets(cls, baskets: Iterable[Iterable[str]]) -> "ItemCooccurrenceGraph":
+    def from_baskets(cls, baskets: Iterable[Iterable[str]]) -> ItemCooccurrenceGraph:
         graph = cls()
         for basket in baskets:
             graph.add_basket(basket)
