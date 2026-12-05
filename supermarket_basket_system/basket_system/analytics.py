@@ -41,7 +41,7 @@ class BasketAnalytics:
         dist = sizes["basket_size"].value_counts().sort_index()
         return dist.rename_axis("basket_size").reset_index(name="baskets")
 
-    def repeat_purchase_rate(self, n: int = 10) -> pd.DataFrame:
+    def repeat_purchase_rate(self, n: int = 10, min_buyers: int = 5) -> pd.DataFrame:
         """Items most often re-bought by the same member on different dates."""
         return self.repo.run_select(
             """WITH per_member AS (
@@ -55,5 +55,5 @@ class BasketAnalytics:
                       SUM(CASE WHEN times > 1 THEN 1 ELSE 0 END) AS repeat_buyers,
                       ROUND(1.0 * SUM(CASE WHEN times > 1 THEN 1 ELSE 0 END) / COUNT(*), 3) AS repeat_rate
                FROM per_member GROUP BY item_name
-               HAVING buyers >= 5
-               ORDER BY repeat_rate DESC, buyers DESC LIMIT ?""", (n,))
+               HAVING buyers >= ?
+               ORDER BY repeat_rate DESC, buyers DESC, item_name LIMIT ?""", (min_buyers, n))

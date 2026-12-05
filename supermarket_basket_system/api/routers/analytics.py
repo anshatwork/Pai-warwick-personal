@@ -6,9 +6,10 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 
 from basket_system.analytics import BasketAnalytics
+from basket_system.repository import BasketRepository
 
-from ..dependencies import get_analytics
-from ..schemas import BasketSizeCount, ItemFrequency, MemberActivity, PeriodCount, Summary
+from ..dependencies import get_analytics, get_repository
+from ..schemas import BasketSizeCount, ItemFrequency, MemberActivity, PeriodCount, RepeatRate, Summary
 
 router = APIRouter(tags=["analytics"])
 
@@ -51,3 +52,23 @@ def activity(
 def basket_sizes(analytics: BasketAnalytics = Depends(get_analytics)) -> list[dict]:
     """How many baskets contain 1, 2, 3, ... distinct items (for a histogram)."""
     return analytics.basket_size_distribution().to_dict(orient="records")
+
+
+@router.get("/items/search", response_model=list[str])
+def search_items(
+    q: str = Query(..., min_length=1, max_length=100),
+    limit: int = Query(10, ge=1, le=50),
+    repo: BasketRepository = Depends(get_repository),
+) -> list[str]:
+    """Item names for a search box: names starting with `q` first, then names containing it."""
+    return repo.search_item_names(q, limit)
+
+
+@router.get("/items/repeat-rate", response_model=list[RepeatRate])
+def repeat_purchase_rate(
+    limit: int = Query(10, ge=1, le=500),
+    min_buyers: int = Query(5, ge=1, description="ignore items bought by fewer members"),
+    analytics: BasketAnalytics = Depends(get_analytics),
+) -> list[dict]:
+    """Share of an item's buyers who bought it again on a different date."""
+    return analytics.repeat_purchase_rate(limit, min_buyers).to_dict(orient="records")
