@@ -68,6 +68,19 @@ Errors always look like `{"error": {"status", "message", "fields", "request_id"}
 
 Optional environment variables: `BASKET_CONFIG` (another config.ini) and `BASKET_DATABASE` (SQLite file) apply to both the CLI and the API; `BASKET_CORS_ORIGINS` (comma-separated frontend origins; default is the local Vite and CRA ports) applies to the API.
 
+## Web dashboard (frontend)
+
+A React + TypeScript dashboard in `frontend/` (built with Vite) calls the API above. It holds no data logic of its own:
+every number comes from an `/api` route. Run the API and the dashboard in two terminals:
+
+```bash
+uvicorn api.main:app --reload            # terminal 1, from this folder: API on :8000
+cd frontend && npm ci && npm run dev     # terminal 2: dashboard on http://localhost:5173
+```
+
+The Vite dev server forwards `/api` to `127.0.0.1:8000`, so the browser sees one origin. `npm run build` type-checks and
+writes a production build to `frontend/dist/` (ignored by Git). Needs Node.js 20.19+ or 22.12+.
+
 ### Checks
 
 ```bash
@@ -77,7 +90,7 @@ python -m pytest -q        # unit and API tests
 ./scripts/cli_smoke.sh     # runs the one-shot commands against a throwaway database
 ```
 
-The same checks plus a secret scan run on every pull request through `.github/workflows/ci.yml`.
+The same checks, a frontend type-check and build, and a secret scan run on every pull request through `.github/workflows/ci.yml`.
 
 ## Project structure
 
@@ -104,6 +117,7 @@ basket_system/
   ui_cli.py                UserInterface: menu, input validation (input and output injectable for tests)
   cli.py                   one-shot commands (argparse) and exit codes
 api/                       FastAPI app: routers (one file per topic), schemas, errors, graph cache, settings
+frontend/                  React + TypeScript dashboard (Vite): src/api (typed client), components, pages, styles
 tests/                     pytest suite (cleaning, structures, repository, CRUD, exports, HTTP API, CLI)
 scripts/                   synthetic sample generator, API and CLI smoke tests
 ```
