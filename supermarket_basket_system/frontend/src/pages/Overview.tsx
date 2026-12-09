@@ -122,7 +122,6 @@ export default function Overview() {
           <Loaded state={repeat} what="repeat rates">
             {(rows) => (
               <BarList
-                max={1}
                 data={rows.map((r) => ({
                   key: r.item_name,
                   label: r.item_name,
