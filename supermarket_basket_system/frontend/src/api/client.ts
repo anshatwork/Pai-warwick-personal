@@ -93,7 +93,8 @@ export const api = {
     get<RelatedItem[]>(`/items/${enc(item)}/related`, { depth, min_weight: minWeight }),
   recommendations: (items: string[], k = 10) => get<Recommendation[]>("/recommendations", { items, k }),
   topPairs: (k = 10, minBaskets = 1) => get<ItemPair[]>("/pairs/top", { k, min_baskets: minBaskets }),
-  pairCheck: (a: string, b: string) => get<PairCheck>("/pairs/check", { a, b }),
+  /** `minBaskets` is the fewest shared baskets that can count as "often"; the API defaults to 3. */
+  pairCheck: (a: string, b: string, minBaskets = 3) => get<PairCheck>("/pairs/check", { a, b, min_baskets: minBaskets }),
   itemsets: (minSupport = 3, maxSize = 3, top = 10) =>
     get<Itemset[]>("/itemsets", { min_support: minSupport, max_size: maxSize, top }),
   hubs: (k = 10) => get<HubItem[]>("/graph/hubs", { k }),

@@ -14,6 +14,14 @@ import "../styles/lab.css";
 const fmt = new Intl.NumberFormat("en-GB");
 const pct = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 0 });
 const x2 = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
+const pct1 = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 1 });
+
+/** Whole percentages, except below 10% where one decimal keeps 0.1% from showing as 0%. */
+function share(v: number) {
+  return v > 0 && v < 0.1 ? pct1.format(v) : pct.format(v);
+}
+
+const MIN_SHARED = 3;
 
 export default function BasketLab({ item }: { item: string | null }) {
   const top = useApi(() => api.items(12));
@@ -132,7 +140,7 @@ function ItemLab({ item }: { item: string }) {
 
 function PairCheck({ item }: { item: string }) {
   const [other, setOther] = useState<string | null>(null);
-  const check = useApi(() => (other ? api.pairCheck(item, other) : Promise.resolve(null)), [item, other]);
+  const check = useApi(() => (other ? api.pairCheck(item, other, MIN_SHARED) : Promise.resolve(null)), [item, other]);
 
   return (
     <div className="pair">
@@ -143,17 +151,16 @@ function PairCheck({ item }: { item: string }) {
           {(p) =>
             p && (
               <div className="pair-result">
-                <p className="pair-verdict">
-                  {p.often_bought_together ? "Often bought together" : "Not often bought together"}
+                <p className="pair-verdict">{verdict(p.often_bought_together, p.co_baskets, p.lift)}</p>
+                <p>
+                  <strong className="num">{share(p.confidence_a_to_b)}</strong> of baskets with {p.item_a} also have {p.item_b}.
                 </p>
                 <p>
-                  <strong className="num">{pct.format(p.confidence_a_to_b)}</strong> of baskets with {p.item_a} also have {p.item_b}.
-                </p>
-                <p>
-                  <strong className="num">{pct.format(p.confidence_b_to_a)}</strong> of baskets with {p.item_b} also have {p.item_a}.
+                  <strong className="num">{share(p.confidence_b_to_a)}</strong> of baskets with {p.item_b} also have {p.item_a}.
                 </p>
                 <p className="muted">
-                  {fmt.format(p.co_baskets)} shared baskets, lift {x2.format(p.lift)}
+                  {fmt.format(p.co_baskets)} shared {p.co_baskets === 1 ? "basket" : "baskets"}, lift {x2.format(p.lift)}. A pair counts as
+                  often bought together when it shares at least {MIN_SHARED} baskets and its lift is above 1.
                 </p>
               </div>
             )
@@ -162,6 +169,15 @@ function PairCheck({ item }: { item: string }) {
       )}
     </div>
   );
+}
+
+/** States the verdict and which rule decided it, so a lift above 1 with
+ *  too few baskets does not read as a contradiction. */
+function verdict(often: boolean, shared: number, lift: number) {
+  if (often) return "Often bought together";
+  if (shared === 0) return "Never bought together";
+  if (shared < MIN_SHARED) return `Too few shared baskets to tell (${shared} of the ${MIN_SHARED} needed)`;
+  return lift === 1 ? "Bought together only as often as chance" : "Bought together less often than chance";
 }
 
 function BasketBuilder({ start }: { start: string }) {
