@@ -17,6 +17,7 @@ from basket_system.data_cleaner import DataCleaner
 from basket_system.repository import BasketRepository, RecordConflictError, RecordNotFoundError
 
 from ..dependencies import get_repository
+from ..graph_cache import graph_cache
 from ..schemas import BasketLine, DateUpdate, ItemRename, NewBasketItem, QuantityUpdate
 
 router = APIRouter(tags=["edits"])
@@ -32,6 +33,8 @@ def http_errors() -> Iterator[None]:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    finally:
+        graph_cache.clear()  # the file change counter would also catch this; clearing is immediate
 
 
 def _basket(repo: BasketRepository, transaction_id: int) -> list[dict]:

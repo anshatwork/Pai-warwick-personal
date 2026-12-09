@@ -148,3 +148,19 @@ class Cluster(BaseModel):
     cluster: int
     size: int
     items: list[str]
+
+
+class OperationTiming(BaseModel):
+    operation: str
+    complexity: str
+    best_seconds: float
+
+
+class Benchmark(BaseModel):
+    baskets: int
+    items: int
+    pairs: int
+    repeats: int
+    operations: list[OperationTiming]
+    graph_matches_sql: bool
+    pairs_compared: int

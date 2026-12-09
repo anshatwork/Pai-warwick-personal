@@ -32,6 +32,11 @@ check GET  "/records?limit=5" 200
 check GET  "/pairs/top?k=3" 200
 check GET  "/itemsets?min_support=20" 200
 check GET  "/items/search?q=mil" 200
+check GET  "/benchmarks?repeats=1" 200
+check GET  "/export/csv?dataset=items" 200
+check GET  "/export/report.xlsx" 200
+check GET  "/charts/top-items.png" 200
+check GET  "/charts/network.png?focus=whole%20milk" 200
 check GET  "/graph/clusters?min_weight=50" 200
 check GET  "/items/no-such-item/also-bought" 404
 check GET  "/items?limit=0" 422

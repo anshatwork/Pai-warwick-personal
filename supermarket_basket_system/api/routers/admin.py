@@ -12,6 +12,7 @@ from basket_system.config import AppConfig
 from basket_system.data_loader import DataValidationError
 
 from ..dependencies import get_config
+from ..graph_cache import graph_cache
 from ..schemas import ImportReport
 
 router = APIRouter(tags=["admin"])
@@ -32,4 +33,5 @@ def import_csv(confirm: bool = Query(False, description="must be true: this wipe
         raise HTTPException(422, str(exc)) from exc
     finally:
         application.close()
+        graph_cache.clear()
     return ImportReport(**report.as_dict(), baskets=baskets)
