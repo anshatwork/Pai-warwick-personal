@@ -1,8 +1,10 @@
 import { useState } from "react";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
+import Overview from "./pages/Overview";
 import { PAGES, type PageId } from "./pages";
 import "./styles/layout.css";
+import "./styles/components.css";
 
 export default function App() {
   const [page, setPage] = useState<PageId>("overview");
@@ -14,7 +16,7 @@ export default function App() {
       <div className="main">
         <TopBar title={title} />
         <main className="content">
-          <p className="placeholder">{title} coming soon.</p>
+          {page === "overview" ? <Overview /> : <p className="placeholder">{title} coming soon.</p>}
         </main>
       </div>
     </div>
