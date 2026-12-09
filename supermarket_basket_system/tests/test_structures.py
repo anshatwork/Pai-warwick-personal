@@ -60,6 +60,32 @@ def test_remove_basket_is_inverse_of_add(graph):
     assert graph.n_baskets == 3
 
 
+def test_add_basket_updates_the_graph_in_place(graph):
+    """Task 2: the network must take new transactions without a rebuild."""
+    graph.add_basket({"bread", "jam", "tea"})
+    assert graph.n_baskets == 5
+    assert graph.weight("bread", "jam") == 2           # was 1
+    assert graph.weight("jam", "tea") == 1             # new edge
+    assert graph.item_baskets("tea") == 1              # new node
+    assert graph.lift("bread", "jam") == pytest.approx((2 / 4) / (2 / 5))
+
+
+def test_add_basket_counts_each_item_once_and_ignores_empty(graph):
+    graph.add_basket(["bread", "bread", "milk"])      # repeated item in one basket
+    assert graph.weight("bread", "milk") == 2           # was 1, not 3
+    assert graph.item_baskets("bread") == 4
+    graph.add_basket([])
+    assert graph.n_baskets == 5
+
+
+def test_add_then_remove_restores_the_original_graph(graph):
+    before = {i: graph.neighbours(i) for i in graph.items()}
+    graph.add_basket({"bread", "milk", "eggs"})
+    graph.remove_basket({"bread", "milk", "eggs"})
+    assert {i: graph.neighbours(i) for i in graph.items()} == before
+    assert graph.n_baskets == 4
+
+
 def test_apriori():
     levels = apriori_frequent_itemsets(BASKETS, min_support_count=2, max_size=3)
     assert levels[1][("bread",)] == 3
