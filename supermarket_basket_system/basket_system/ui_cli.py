@@ -8,6 +8,7 @@ crashing the program [R14].
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 import pandas as pd
@@ -20,53 +21,64 @@ pd.set_option("display.max_columns", 20)
 
 
 class UserInterface:
-    def __init__(self, app: BasketApplication) -> None:
+    """``input_fn`` and ``output`` default to the keyboard and the screen. Tests
+    pass a list of scripted answers and a function that records the output, so
+    every menu path can be checked without a person typing (dependency injection [R5])."""
+
+    def __init__(self, app: BasketApplication, input_fn: Callable[[str], str] = input,
+                 output: Callable[[str], None] = print) -> None:
         self.app = app
+        self.input = input_fn
+        self.out = output
         self.last_result: pd.DataFrame | None = None
         self.last_name = "result"
 
     # ---- input helpers (validation loops) ------------------------------------
-    @staticmethod
-    def ask_text(prompt: str, required: bool = True) -> str | None:
+    def ask_text(self, prompt: str, required: bool = True) -> str | None:
         while True:
-            value = input(f"{prompt}: ").strip()
+            value = self.input(f"{prompt}: ").strip()
             if value or not required:
                 return value or None
-            print("  Please enter a value.")
+            self.out("  Please enter a value.")
 
-    @staticmethod
-    def ask_int(prompt: str, required: bool = True, minimum: int | None = None) -> int | None:
+    def ask_int(self, prompt: str, required: bool = True, minimum: int | None = None,
+                maximum: int | None = None) -> int | None:
+        if minimum is not None and maximum is not None:
+            rule = f" from {minimum} to {maximum}"
+        elif minimum is not None:
+            rule = f" >= {minimum}"
+        else:
+            rule = ""
         while True:
-            raw = input(f"{prompt}: ").strip()
+            raw = self.input(f"{prompt}: ").strip()
             if not raw and not required:
                 return None
             try:
                 value = int(raw)
-                if minimum is not None and value < minimum:
+                if (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
                     raise ValueError
                 return value
             except ValueError:
-                print(f"  Please enter a whole number{f' >= {minimum}' if minimum is not None else ''}.")
+                self.out(f"  Please enter a whole number{rule}.")
 
-    @staticmethod
-    def ask_date(prompt: str, required: bool = True) -> str | None:
+    def ask_date(self, prompt: str, required: bool = True) -> str | None:
         while True:
-            raw = input(f"{prompt} (YYYY-MM-DD): ").strip()
+            raw = self.input(f"{prompt} (YYYY-MM-DD): ").strip()
             if not raw and not required:
                 return None
             try:
                 return date.fromisoformat(raw).isoformat()
             except ValueError:
-                print("  Invalid date. Example: 2015-07-21")
+                self.out("  Invalid date. Example: 2015-07-21")
 
     def show(self, df: pd.DataFrame, name: str, rows: int = 25) -> None:
         self.last_result, self.last_name = df, name
         if df.empty:
-            print("  (no rows)")
+            self.out("  (no rows)")
         else:
-            print(df.head(rows).to_string(index=False))
+            self.out(df.head(rows).to_string(index=False))
             if len(df) > rows:
-                print(f"  ... {len(df) - rows} more rows (export to see all)")
+                self.out(f"  ... {len(df) - rows} more rows (export to see all)")
 
     # ---- menu ----------------------------------------------------------------
     MENU = """
@@ -89,31 +101,31 @@ class UserInterface:
                    "5": self.sql, "6": self.crud, "7": self.reports, "8": self.algorithms,
                    "9": self.charts, "10": self.export}
         while True:
-            print(self.MENU)
-            choice = input("Choose an option: ").strip()
+            self.out(self.MENU)
+            choice = self.input("Choose an option: ").strip()
             if choice == "0":
                 self.app.logger.action("EXIT")
                 break
             action = actions.get(choice)
             if action is None:
-                print("  Unknown option, try again.")
+                self.out("  Unknown option, try again.")
                 continue
             if choice not in {"1"} and not self.app.has_data():
-                print("  The database is empty: load the dataset first (option 1).")
+                self.out("  The database is empty: load the dataset first (option 1).")
                 continue
             self.app.logger.action(f"MENU {choice} {action.__name__}")
             try:
                 action()
             except (ValueError, RecordNotFoundError, FileNotFoundError) as exc:
-                print(f"  Error: {exc}")
+                self.out(f"  Error: {exc}")
                 self.app.logger.warning(f"{action.__name__}: {exc}")
 
     # ---- actions -------------------------------------------------------------
     def load(self) -> None:
         report = self.app.import_csv()
-        print("  Import complete. Cleaning report:")
+        self.out("  Import complete. Cleaning report:")
         for key, value in report.as_dict().items():
-            print(f"    {key:<24}{value}")
+            self.out(f"    {key:<24}{value}")
 
     def view(self) -> None:
         n = self.ask_int("How many rows", minimum=1)
@@ -123,30 +135,32 @@ class UserInterface:
         self.show(self.app.analytics.overview(), "overview")
 
     def filter(self) -> None:
-        print("  Leave any criterion blank to skip it.")
+        self.out("  Leave any criterion blank to skip it.")
         df = self.app.repo.filter_lines(
             member_id=self.ask_int("Member number", required=False),
             item=self.ask_text("Item contains", required=False),
             start=self.ask_date("From date", required=False),
             end=self.ask_date("To date", required=False),
+            month=self.ask_int("Month (1-12, any year)", required=False, minimum=1, maximum=12),
+            year=self.ask_int("Year", required=False, minimum=1900),
             min_size=self.ask_int("Min basket size", required=False, minimum=1),
             max_size=self.ask_int("Max basket size", required=False, minimum=1),
             limit=None)
         self.show(df, "filtered_records")
 
     def sql(self) -> None:
-        print("  Tables: members, items, transactions, basket_items; view: v_basket_lines")
+        self.out("  Tables: members, items, transactions, basket_items; view: v_basket_lines")
         self.show(self.app.repo.run_select(self.ask_text("SQL")), "sql_query")
 
     def crud(self) -> None:
-        print(" a) add item to basket  b) update quantity  c) rename item\n"
+        self.out(" a) add item to basket  b) update quantity  c) rename item\n"
               " d) change basket date  e) delete item from basket  f) delete basket  g) view basket")
         op = (self.ask_text("Choice") or "").lower()
         repo = self.app.repo
         if op == "a":
             tx = repo.add_basket_item(self.ask_int("Member number", minimum=1), self.ask_date("Date"),
                                       self.ask_text("Item"), self.ask_int("Quantity", minimum=1))
-            print(f"  Saved in basket {tx}.")
+            self.out(f"  Saved in basket {tx}.")
         elif op == "b":
             repo.update_quantity(self.ask_int("Transaction id"), self.ask_text("Item"),
                                  self.ask_int("New quantity", minimum=1))
@@ -165,13 +179,13 @@ class UserInterface:
             self.show(repo.get_basket(self.ask_int("Transaction id")), "basket")
             return
         else:
-            print("  Unknown choice.")
+            self.out("  Unknown choice.")
             return
         self.app.algorithms.invalidate()  # graph must be rebuilt after data changes
-        print("  Done.")
+        self.out("  Done.")
 
     def reports(self) -> None:
-        print(" a) most frequent items  b) least frequent  c) most active members\n"
+        self.out(" a) most frequent items  b) least frequent  c) most active members\n"
               " d) monthly activity  e) daily activity  f) basket sizes  g) repeat purchases")
         op = (self.ask_text("Choice") or "").lower()
         an, k = self.app.analytics, self.app.config.top_k
@@ -183,7 +197,7 @@ class UserInterface:
             self.show(table(), f"report_{op}")
 
     def algorithms(self) -> None:
-        print(" a) also bought with item      b) recommend for several items\n"
+        self.out(" a) also bought with item      b) recommend for several items\n"
               " c) top-k product pairs (heap) d) frequent bundles (Apriori)\n"
               " e) are two items co-purchased? f) related items (BFS)\n"
               " g) hub items (degree)         h) product clusters (DFS)")
@@ -202,30 +216,30 @@ class UserInterface:
         elif op == "e":
             for k, v in alg.pair_check(self.ask_text("Item A"), self.ask_text("Item B"),
                                        cfg.min_pair_support).items():
-                print(f"    {k:<24}{v}")
+                self.out(f"    {k:<24}{v}")
         elif op == "f":
             self.show(alg.related_items_bfs(self.ask_text("Start item"), 2, cfg.min_pair_support), "bfs")
         elif op == "g":
             self.show(alg.hub_items(cfg.top_k), "hub_items")
         elif op == "h":
             self.show(alg.product_clusters(self.ask_int("Min edge weight", minimum=1)), "clusters")
-        print(f"  timings: { {k: round(v, 4) for k, v in alg.timings.items()} }")
+        self.out(f"  timings: { {k: round(v, 4) for k, v in alg.timings.items()} }")
 
     def charts(self) -> None:
         focus = self.ask_text("Focus network on item (blank = whole graph)", required=False)
         for path in self.app.generate_all_charts(focus_item=focus):
-            print(f"  saved {path}")
+            self.out(f"  saved {path}")
 
     def export(self) -> None:
-        print(" a) last result to CSV   b) full report to Excel   c) full report to CSV files")
+        self.out(" a) last result to CSV   b) full report to Excel   c) full report to CSV files")
         op = (self.ask_text("Choice") or "").lower()
         if op == "a":
             if self.last_result is None:
-                print("  Nothing to export yet.")
+                self.out("  Nothing to export yet.")
                 return
-            print(f"  saved {self.app.exporter.to_csv(self.last_result, self.last_name)}")
+            self.out(f"  saved {self.app.exporter.to_csv(self.last_result, self.last_name)}")
         elif op == "b":
-            print(f"  saved {self.app.exporter.to_excel(self.app.full_report(), 'basket_report')}")
+            self.out(f"  saved {self.app.exporter.to_excel(self.app.full_report(), 'basket_report')}")
         elif op == "c":
             for name, df in self.app.full_report().items():
-                print(f"  saved {self.app.exporter.to_csv(df, name)}")
+                self.out(f"  saved {self.app.exporter.to_csv(df, name)}")
