@@ -49,3 +49,14 @@ export type HubItem = { item: string; weighted_degree: number };
 export type Cluster = { cluster: number; size: number; items: string[] };
 
 export type Period = "day" | "month" | "year";
+
+export type OperationTiming = { operation: string; complexity: string; best_seconds: number };
+export type Benchmark = {
+  baskets: number;
+  items: number;
+  pairs: number;
+  repeats: number;
+  operations: OperationTiming[];
+  graph_matches_sql: boolean;
+  pairs_compared: number;
+};

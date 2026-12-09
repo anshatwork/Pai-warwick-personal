@@ -1,5 +1,6 @@
 import type {
   AlsoBought,
+  Benchmark,
   BasketLine,
   BasketSizeCount,
   Cluster,
@@ -87,6 +88,7 @@ export const api = {
     get<Itemset[]>("/itemsets", { min_support: minSupport, max_size: maxSize, top }),
   hubs: (k = 10) => get<HubItem[]>("/graph/hubs", { k }),
   clusters: (minWeight = 10) => get<Cluster[]>("/graph/clusters", { min_weight: minWeight }),
+  benchmarks: (repeats = 3) => get<Benchmark>("/benchmarks", { repeats }),
 
   exportCsvUrl: () => buildUrl("/export/csv"),
   exportXlsxUrl: () => buildUrl("/export/report.xlsx"),

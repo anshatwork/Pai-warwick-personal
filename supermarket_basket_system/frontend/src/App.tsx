@@ -1,5 +1,6 @@
 import TopBar from "./components/TopBar";
 import BasketLab from "./pages/BasketLab";
+import Insights from "./pages/Insights";
 import Landing from "./pages/Landing";
 import Overview from "./pages/Overview";
 import { PAGES, useRoute } from "./router";
@@ -19,6 +20,8 @@ export default function App() {
           <Overview />
         ) : page === "lab" ? (
           <BasketLab item={params.get("item")} />
+        ) : page === "insights" ? (
+          <Insights />
         ) : (
           <p className="placeholder">{label} is next.</p>
         )}
