@@ -88,12 +88,16 @@ def test_summary_statistics(app):
     assert overview["baskets"] == 4 and overview["unique_items"] == 4
 
 
+# Prompt order: member, item, from, to, month, year, min size, max size.
 @pytest.mark.parametrize(("answers", "rows"), [
-    (["1", "", "", "", "", ""], 6),                                 # member
-    (["", "butter", "", "", "", ""], 3),                            # item
-    (["", "", "2015-01-02", "2015-01-31", "", ""], 3),              # date range
-    (["", "", "", "", "3", ""], 6),                                 # basket size
-    (["1", "bread", "2015-01-01", "2015-01-01", "", ""], 1),        # combined
+    (["1", "", "", "", "", "", "", ""], 6),                           # member
+    (["", "butter", "", "", "", "", "", ""], 3),                      # item
+    (["", "", "2015-01-02", "2015-01-31", "", "", "", ""], 3),        # date range
+    (["", "", "", "", "2", "", "", ""], 1),                           # month (February)
+    (["", "", "", "", "", "2015", "", ""], 9),                        # year
+    (["", "", "", "", "1", "2014", "", ""], 0),                       # month + year, no match
+    (["", "", "", "", "", "", "3", ""], 6),                           # basket size
+    (["1", "bread", "2015-01-01", "2015-01-01", "", "", "", ""], 1),  # combined
 ])
 def test_filter_records(app, answers, rows):
     _, ui = run_menu(app, "4", *answers)
@@ -101,9 +105,10 @@ def test_filter_records(app, answers, rows):
 
 
 def test_invalid_input_is_reprompted_not_fatal(app):
-    script, ui = run_menu(app, "4", "abc", "1", "", "21-07-2015", "2015-01-01", "", "0", "", "")
+    script, ui = run_menu(app, "4", "abc", "1", "", "21-07-2015", "2015-01-01", "", "13", "", "", "0", "", "")
     assert "Please enter a whole number" in script.text
     assert "Invalid date" in script.text
+    assert "whole number from 1 to 12" in script.text  # month 13 rejected
     assert "whole number >= 1" in script.text  # min basket size 0 rejected
     assert len(ui.last_result) == 6
 
@@ -233,7 +238,7 @@ def test_export_needs_a_result_first(app):
 
 
 def test_export_filtered_records_to_csv(app):
-    script, _ = run_menu(app, "4", "1", "", "", "", "", "", "10", "a")
+    script, _ = run_menu(app, "4", "1", "", "", "", "", "", "", "", "10", "a")
     path = next(line.split("saved ", 1)[1] for line in script.lines if "saved " in line)
     assert len(pd.read_csv(path)) == 6
 

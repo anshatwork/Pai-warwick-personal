@@ -41,18 +41,25 @@ class UserInterface:
                 return value or None
             self.out("  Please enter a value.")
 
-    def ask_int(self, prompt: str, required: bool = True, minimum: int | None = None) -> int | None:
+    def ask_int(self, prompt: str, required: bool = True, minimum: int | None = None,
+                maximum: int | None = None) -> int | None:
+        if minimum is not None and maximum is not None:
+            rule = f" from {minimum} to {maximum}"
+        elif minimum is not None:
+            rule = f" >= {minimum}"
+        else:
+            rule = ""
         while True:
             raw = self.input(f"{prompt}: ").strip()
             if not raw and not required:
                 return None
             try:
                 value = int(raw)
-                if minimum is not None and value < minimum:
+                if (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
                     raise ValueError
                 return value
             except ValueError:
-                self.out(f"  Please enter a whole number{f' >= {minimum}' if minimum is not None else ''}.")
+                self.out(f"  Please enter a whole number{rule}.")
 
     def ask_date(self, prompt: str, required: bool = True) -> str | None:
         while True:
@@ -134,6 +141,8 @@ class UserInterface:
             item=self.ask_text("Item contains", required=False),
             start=self.ask_date("From date", required=False),
             end=self.ask_date("To date", required=False),
+            month=self.ask_int("Month (1-12, any year)", required=False, minimum=1, maximum=12),
+            year=self.ask_int("Year", required=False, minimum=1900),
             min_size=self.ask_int("Min basket size", required=False, minimum=1),
             max_size=self.ask_int("Max basket size", required=False, minimum=1),
             limit=None)
