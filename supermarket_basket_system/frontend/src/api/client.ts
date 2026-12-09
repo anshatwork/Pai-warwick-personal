@@ -18,11 +18,14 @@ import type {
   Summary,
 } from "./types";
 
-/** An HTTP error from the API, carrying FastAPI's `detail` message. */
+/** An HTTP error from the API. The backend always answers errors with
+ *  `{"error": {status, message, fields, request_id}}` (see api/errors.py);
+ *  `requestId` matches the server log line, so a failure can be traced. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -46,13 +49,15 @@ async function get<T>(path: string, params?: Params): Promise<T> {
   const res = await fetch(buildUrl(path, params));
   if (!res.ok) {
     let message = res.statusText;
+    let requestId: string | undefined;
     try {
       const body = await res.json();
-      if (typeof body.detail === "string") message = body.detail;
+      if (typeof body?.error?.message === "string") message = body.error.message;
+      if (typeof body?.error?.request_id === "string") requestId = body.error.request_id;
     } catch {
-      // body was not JSON; keep the status text
+      // body was not JSON (e.g. the dev proxy could not reach the API); keep the status text
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, requestId);
   }
   return res.json() as Promise<T>;
 }
