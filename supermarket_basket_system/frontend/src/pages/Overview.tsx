@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import KpiCard from "../components/KpiCard";
+import ErrorNotice from "../components/ErrorNotice";
 import { useApi } from "../hooks/useApi";
 
 const fmt = new Intl.NumberFormat("en-GB");
@@ -8,27 +8,27 @@ const fmt1 = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 export default function Overview() {
   const summary = useApi(api.summary);
 
-  if (summary.status === "error") {
-    return (
-      <div className="card notice" role="alert">
-        <strong>Couldn't load the summary.</strong> {summary.error.message} Check that the API is running on
-        port 8000, then reload.
-      </div>
-    );
-  }
-
+  if (summary.status === "error") return <ErrorNotice what="the summary" error={summary.error} />;
   const s = summary.status === "ready" ? summary.data : undefined;
 
   return (
-    <section className="kpi-grid" aria-label="Headline numbers">
-      <KpiCard label="Baskets" value={s && fmt.format(s.baskets)} />
-      <KpiCard label="Members" value={s && fmt.format(s.unique_members)} />
-      <KpiCard label="Distinct items" value={s && fmt.format(s.unique_items)} />
-      <KpiCard
-        label="Items per basket"
+    <section className="tally" aria-label="Headline numbers">
+      <Figure value={s && fmt.format(s.baskets)} label="baskets" />
+      <Figure value={s && fmt.format(s.unique_members)} label="members" />
+      <Figure value={s && fmt.format(s.unique_items)} label="different items" />
+      <Figure
         value={s && fmt1.format(s.avg_items_per_basket)}
-        hint={s && `median ${fmt1.format(s.median_items_per_basket)} · largest ${s.largest_basket}`}
+        label={s ? `items in an average basket (median ${fmt1.format(s.median_items_per_basket)}, largest ${s.largest_basket})` : "items per basket"}
       />
     </section>
+  );
+}
+
+function Figure({ value, label }: { value?: string; label: string }) {
+  return (
+    <div className="figure">
+      {value === undefined ? <span className="skeleton figure-skeleton" /> : <span className="figure-value num">{value}</span>}
+      <span className="figure-label">{label}</span>
+    </div>
   );
 }

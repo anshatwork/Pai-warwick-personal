@@ -1,34 +1,47 @@
-/* Design tokens: a calm grocery-admin look (light surfaces, one green accent). */
+/* Design tokens. Palette taken from the produce aisle: beetroot, plum, lemon
+   and a kraft-paper basket, on a cool lilac-white instead of the usual cream. */
 :root {
-  --bg: #f4f6f5;
-  --surface: #ffffff;
-  --surface-muted: #f0f3f1;
-  --border: #e3e8e5;
-  --text: #17211b;
-  --text-muted: #66736b;
+  --paper: #f4eff3;
+  --panel: #fffcfe;
+  --panel-sunk: #ebe3e9;
+  --line: #ddd0d8;
+  --ink: #2a0f1e;
+  --ink-soft: #6d5562;
 
-  --accent: #1f9d55;
-  --accent-soft: #e3f4ea;
-  --accent-text: #ffffff;
-  --danger: #d9473f;
-  --danger-soft: #fbe7e5;
+  --beet: #8c1c4f;
+  --beet-deep: #5e1035;
+  --beet-wash: #f3dbe6;
+  --lemon: #f2c230;
+  --lemon-wash: #fbefc6;
+  --kraft: #c98f4e;
+  --kraft-dark: #8a5a2b;
+  --sage: #4f7a5c;
+  --alarm: #b3261e;
+  --alarm-wash: #f9dedc;
 
-  --radius-sm: 8px;
-  --radius: 12px;
-  --radius-lg: 16px;
-  --shadow: 0 1px 2px rgb(16 24 20 / 0.04), 0 2px 8px rgb(16 24 20 / 0.04);
+  --r-chip: 6px;
+  --r-panel: 14px;
+  --r-hero: 28px;
 
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 72px;
 
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --text-xs: 12px;
-  --text-sm: 14px;
-  --text-md: 16px;
-  --text-lg: 20px;
-  --text-xl: 28px;
+  --display: "Bricolage Grotesque", "Arial Narrow", sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  /* Modular scale, ratio 1.25 from 16px */
+  --t-xs: 0.8rem;
+  --t-sm: 0.9rem;
+  --t-md: 1rem;
+  --t-lg: 1.25rem;
+  --t-xl: 1.563rem;
+  --t-2xl: 2.441rem;
+  --t-3xl: 3.815rem;
+  --t-hero: clamp(3rem, 8vw, 6.5rem);
 }

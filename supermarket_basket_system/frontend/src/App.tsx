@@ -1,24 +1,19 @@
-import { useState } from "react";
-import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import Overview from "./pages/Overview";
-import { PAGES, type PageId } from "./pages";
+import { PAGES, useRoute } from "./router";
 import "./styles/layout.css";
 import "./styles/components.css";
 
 export default function App() {
-  const [page, setPage] = useState<PageId>("overview");
-  const title = PAGES.find((p) => p.id === page)!.label;
+  const { page } = useRoute();
+  const label = PAGES.find((p) => p.id === page)?.label ?? "Overview";
 
   return (
-    <div className="app">
-      <Sidebar current={page} onSelect={setPage} />
-      <div className="main">
-        <TopBar title={title} />
-        <main className="content">
-          {page === "overview" ? <Overview /> : <p className="placeholder">{title} coming soon.</p>}
-        </main>
-      </div>
+    <div className="shell">
+      <TopBar current={page} />
+      <main className="content">
+        {page === "overview" || page === "home" ? <Overview /> : <p className="placeholder">{label} is next.</p>}
+      </main>
     </div>
   );
 }
