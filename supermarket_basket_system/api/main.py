@@ -11,16 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from basket_system import __version__
 
 from .routers import admin, algorithms, analytics, charts, edits, exports, health, records
-
-# Origins of local frontend dev servers allowed to call the API (Vite, CRA).
-DEFAULT_ORIGINS = ["http://localhost:5173", "http://localhost:3000"]
+from .settings import cors_origins
 
 
 def create_app(allowed_origins: list[str] | None = None) -> FastAPI:
     app = FastAPI(title="Supermarket Basket Analytics API", version=__version__)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=allowed_origins or DEFAULT_ORIGINS,
+        allow_origins=allowed_origins or cors_origins(),
         allow_methods=["*"],
         allow_headers=["*"],
     )
