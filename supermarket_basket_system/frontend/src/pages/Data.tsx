@@ -220,7 +220,7 @@ function Downloads() {
           Download CSV
         </a>
       </div>
-      <p className="panel-note muted download-note">Or every table in one workbook:</p>
+      <p className="download-note muted">Or every table in one workbook:</p>
       <a className="btn btn-ghost btn-small" href={api.exportXlsxUrl()} download>
         Download Excel report
       </a>

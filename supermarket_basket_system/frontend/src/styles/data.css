@@ -134,7 +134,8 @@ tr[aria-selected="true"] td {
 }
 
 .download-note {
-  margin: var(--s4) 0 var(--s2);
+  margin: var(--s5) 0 var(--s2);
+  font-size: var(--t-sm);
 }
 
 .confirm {
