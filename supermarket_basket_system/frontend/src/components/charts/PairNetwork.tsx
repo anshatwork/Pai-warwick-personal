@@ -15,7 +15,10 @@ export default function PairNetwork({ pairs, onSelect }: Props) {
   const [focus, setFocus] = useState<string | null>(null);
   const size = Math.min(width, 620);
   const c = size / 2;
-  const r = c - 92;
+  // Below ~480px there is no room for text labels round the ring; drop them
+  // and keep the name in each node's title and accessible label.
+  const compact = size < 480;
+  const r = compact ? c - 22 : c - 92;
 
   const { nodes, maxBaskets } = useMemo(() => {
     const degree = new Map<string, number>();
@@ -75,10 +78,12 @@ export default function PairNetwork({ pairs, onSelect }: Props) {
               onClick={() => onSelect?.(name)}
               onKeyDown={(e) => e.key === "Enter" && onSelect?.(name)}
             >
+              <title>{name}</title>
               <circle cx={x} cy={y} r={14} />
               <text x={x} y={y} dy="0.35em" textAnchor="middle" fontSize="15">
                 {itemIcon(name)}
               </text>
+              {!compact && (
               <text
                 className="net-label"
                 x={x + (right ? 20 : -20) * Math.abs(n.x) + (Math.abs(n.x) < 0.3 ? 0 : 0)}
@@ -88,6 +93,7 @@ export default function PairNetwork({ pairs, onSelect }: Props) {
               >
                 {name}
               </text>
+              )}
             </g>
           );
         })}

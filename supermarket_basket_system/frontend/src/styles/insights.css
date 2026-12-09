@@ -3,6 +3,12 @@
   gap: var(--s5);
 }
 
+.insights > *,
+.insights-top > *,
+.insights-split > * {
+  min-width: 0;
+}
+
 .insights-head {
   display: grid;
   gap: var(--s2);
