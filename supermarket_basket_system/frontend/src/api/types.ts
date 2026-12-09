@@ -1,0 +1,51 @@
+// Mirrors api/schemas.py. Keep the two in step when the backend changes.
+
+export type Summary = {
+  total_records: number;
+  basket_lines: number;
+  unique_members: number;
+  unique_items: number;
+  baskets: number;
+  avg_items_per_basket: number;
+  median_items_per_basket: number;
+  largest_basket: number;
+};
+
+export type ItemFrequency = { item_name: string; baskets_containing: number; units: number };
+export type MemberActivity = { member_id: number; baskets: number; items_purchased: number };
+export type PeriodCount = { period: string; baskets: number };
+export type BasketSizeCount = { basket_size: number; baskets: number };
+export type RepeatRate = { item_name: string; buyers: number; repeat_buyers: number; repeat_rate: number };
+
+export type BasketLine = {
+  transaction_id: number;
+  member_id: number;
+  purchase_date: string;
+  item_name: string;
+  quantity: number;
+  basket_size: number;
+};
+
+export type RecordPage = { total: number; limit: number; offset: number; items: BasketLine[] };
+
+export type AlsoBought = { item: string; co_baskets: number; confidence: number; lift: number };
+export type Recommendation = { item: string; score: number; co_baskets: number; lift: number };
+export type RelatedItem = { item: string; hops_from_start: number };
+export type ItemPair = { item_a: string; item_b: string; baskets: number; support: number; lift: number };
+
+export type PairCheck = {
+  item_a: string;
+  item_b: string;
+  co_baskets: number;
+  support: number;
+  confidence_a_to_b: number;
+  confidence_b_to_a: number;
+  lift: number;
+  often_bought_together: boolean;
+};
+
+export type Itemset = { size: number; itemset: string; baskets: number; support: number };
+export type HubItem = { item: string; weighted_degree: number };
+export type Cluster = { cluster: number; size: number; items: string[] };
+
+export type Period = "day" | "month" | "year";
