@@ -41,6 +41,15 @@ class AlgorithmService:
             f"{self._graph.n_baskets} baskets in {self.timings['graph_build_s']:.3f}s")
         return self._graph
 
+    def adopt_graph(self, graph: ItemCooccurrenceGraph) -> None:
+        """Use a graph built earlier (the API keeps one between requests)."""
+        self._graph = graph
+
+    @property
+    def built_graph(self) -> ItemCooccurrenceGraph | None:
+        """The graph if it has been built, without triggering a build."""
+        return self._graph
+
     def invalidate(self) -> None:
         self._graph = None
 
