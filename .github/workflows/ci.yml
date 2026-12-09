@@ -47,6 +47,8 @@ jobs:
         run: python -m pytest -q
       - name: Smoke test against a running server
         run: ./scripts/smoke_test.sh
+      - name: CLI smoke test (one-shot commands and exit codes)
+        run: ./scripts/cli_smoke.sh
 
   secrets:
     name: Secret scan (gitleaks)
