@@ -14,7 +14,8 @@
   padding: var(--s4) var(--s6);
 }
 
-.wordmark-light {
+/* Scoped to .landing so it outranks .wordmark in layout.css, which loads later. */
+.landing .wordmark-light {
   color: var(--lemon);
 }
 
