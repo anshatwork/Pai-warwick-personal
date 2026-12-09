@@ -71,10 +71,6 @@
   padding: var(--s6);
 }
 
-.placeholder {
-  color: var(--ink-soft);
-}
-
 @media (max-width: 900px) {
   .topbar {
     grid-template-columns: auto 1fr;

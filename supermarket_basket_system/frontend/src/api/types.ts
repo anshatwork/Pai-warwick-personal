@@ -60,3 +60,14 @@ export type Benchmark = {
   graph_matches_sql: boolean;
   pairs_compared: number;
 };
+
+export type ImportReport = {
+  rows_in: number;
+  missing_dropped: number;
+  invalid_member_dropped: number;
+  invalid_date_dropped: number;
+  exact_duplicate_rows: number;
+  rows_out: number;
+  policy: string;
+  baskets: number;
+};
