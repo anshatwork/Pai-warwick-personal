@@ -20,8 +20,9 @@ from basket_system.repository import BasketRepository
 
 @lru_cache
 def get_config() -> AppConfig:
-    """Read config.ini once. Tests replace this with a temporary database."""
-    return AppConfig.from_file()
+    """Read the settings once (config.ini plus the BASKET_* environment
+    overrides, see config.py). Tests replace this with a temporary database."""
+    return AppConfig.load()
 
 
 def get_repository(config: AppConfig = Depends(get_config)) -> Iterator[BasketRepository]:

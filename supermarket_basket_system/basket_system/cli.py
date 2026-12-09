@@ -23,7 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 from .app import BasketApplication
-from .config import PROJECT_ROOT, AppConfig
+from .config import AppConfig
 from .data_cleaner import DataCleaner
 from .repository import RecordNotFoundError
 from .ui_cli import UserInterface
@@ -56,7 +56,8 @@ def _month(text: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="main.py", description="Supermarket Basket Analytics System")
-    parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "config.ini")
+    parser.add_argument("--config", type=Path,
+                        help="settings file (default: $BASKET_CONFIG, else config.ini)")
     parser.add_argument("--csv", type=Path, help="CSV to import instead of the one in config.ini")
     parser.add_argument("--demo", action="store_true", help="same as the 'demo' command")
     sub = parser.add_subparsers(dest="command", metavar="command")
@@ -267,7 +268,7 @@ def main(argv: list[str] | None = None, out: Printer = print,
     args = build_parser().parse_args(argv)
     command = "demo" if args.demo else (args.command or "menu")
     args.command = command
-    app = BasketApplication(AppConfig.from_file(args.config))
+    app = BasketApplication(AppConfig.load(args.config))
     try:
         app.logger.action(f"CLI {command}")
         if command == "demo":

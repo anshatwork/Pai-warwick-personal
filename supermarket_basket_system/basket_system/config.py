@@ -2,12 +2,19 @@
 
 Uses the standard-library ``configparser`` [R13] and a frozen ``dataclass``
 [R6] so settings cannot be changed by accident after start-up.
+
+Two environment variables override the file, for both the CLI and the API, so
+the same code can run against another database without editing config.ini:
+
+    BASKET_CONFIG    path to an alternative config.ini
+    BASKET_DATABASE  path of the SQLite file (overrides [paths] database)
 """
 
 from __future__ import annotations
 
 import configparser
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -58,6 +65,16 @@ class AppConfig:
             max_itemset_size=parser.getint("algorithms", "max_itemset_size", fallback=3),
             graph_chart_edges=parser.getint("algorithms", "graph_chart_edges", fallback=25),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> AppConfig:
+        """Settings for a run: ``path`` if given, else $BASKET_CONFIG, else the
+        project's config.ini; then $BASKET_DATABASE, if set, replaces the database."""
+        config = cls.from_file(path or os.environ.get("BASKET_CONFIG") or PROJECT_ROOT / "config.ini")
+        database = os.environ.get("BASKET_DATABASE")
+        if database:
+            config = replace(config, database=Path(database).expanduser().resolve())
+        return config
 
     def ensure_output_dirs(self) -> None:
         for folder in (self.database.parent, self.export_dir, self.chart_dir, self.log_file.parent):
