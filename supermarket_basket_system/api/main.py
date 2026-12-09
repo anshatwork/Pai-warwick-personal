@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from basket_system import __version__
 
+from . import errors
 from .routers import admin, algorithms, analytics, charts, edits, exports, health, records
 from .settings import cors_origins
 
@@ -22,6 +23,7 @@ def create_app(allowed_origins: list[str] | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    errors.install(app)
     app.include_router(health.router, prefix="/api")
     app.include_router(analytics.router, prefix="/api")
     app.include_router(records.router, prefix="/api")
