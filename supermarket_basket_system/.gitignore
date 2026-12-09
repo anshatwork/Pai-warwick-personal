@@ -11,3 +11,9 @@ CLAUDE.local.md
 AGENTS.md
 SKILL.md
 uvicorn.log
+
+# Frontend dependencies and build output (never commit these)
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
