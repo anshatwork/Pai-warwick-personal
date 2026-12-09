@@ -66,6 +66,7 @@
 
 /* ---- bar list ---- */
 .barlist {
+  container-type: inline-size;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -75,7 +76,7 @@
 
 .barlist-row {
   display: grid;
-  grid-template-columns: minmax(5.5rem, 38%) minmax(3rem, 1fr) 3rem;
+  grid-template-columns: 10.5rem minmax(3rem, 1fr) 3rem;
   align-items: center;
   gap: var(--s3);
   width: 100%;
@@ -150,4 +151,28 @@ th {
 
 td.num {
   text-align: right;
+}
+
+/* In a narrow panel the label would be cut off beside the bar, so the label
+   and value share one line and the bar runs full width underneath. */
+@container (max-width: 460px) {
+  .barlist-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "label value"
+      "track track";
+    row-gap: var(--s1);
+  }
+
+  .barlist-label {
+    grid-area: label;
+  }
+
+  .barlist-value {
+    grid-area: value;
+  }
+
+  .barlist-track {
+    grid-area: track;
+  }
 }

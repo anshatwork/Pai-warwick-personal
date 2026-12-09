@@ -194,9 +194,11 @@ function BasketBuilder({ start }: { start: string }) {
               {rows.map((r) => (
                 <li key={r.item}>
                   <span aria-hidden="true">{itemIcon(r.item)}</span>
-                  <span className="recs-name">{r.item}</span>
-                  <span className="muted num" title={`${fmt.format(r.co_baskets)} shared baskets`}>
-                    lift {x2.format(r.lift)}
+                  <span className="recs-text">
+                    <span className="recs-name">{r.item}</span>
+                    <span className="recs-lift muted num" title={`${fmt.format(r.co_baskets)} shared baskets`}>
+                      lift {x2.format(r.lift)}
+                    </span>
                   </span>
                   <button type="button" className="btn btn-small btn-add" onClick={() => setBasket([...basket, r.item])}>
                     Add
