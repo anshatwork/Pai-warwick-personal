@@ -1,15 +1,22 @@
-type Props = {
-  title: string;
-};
+import { PAGES, href, type PageId } from "../router";
+import ItemSearch from "./ItemSearch";
 
-export default function TopBar({ title }: Props) {
+type Props = { current: PageId };
+
+export default function TopBar({ current }: Props) {
   return (
     <header className="topbar">
-      <h1 className="topbar-title">{title}</h1>
-      <label className="search">
-        <span className="visually-hidden">Search items</span>
-        <input type="search" placeholder="Search items…" />
-      </label>
+      <a className="wordmark" href={href("home")}>
+        Basket
+      </a>
+      <nav className="tabs" aria-label="Main">
+        {PAGES.map((page) => (
+          <a key={page.id} className="tab" href={href(page.id)} aria-current={page.id === current ? "page" : undefined}>
+            {page.label}
+          </a>
+        ))}
+      </nav>
+      <ItemSearch className="topbar-search" />
     </header>
   );
 }

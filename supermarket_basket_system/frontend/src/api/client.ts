@@ -1,5 +1,7 @@
 import type {
   AlsoBought,
+  ImportReport,
+  Benchmark,
   BasketLine,
   BasketSizeCount,
   Cluster,
@@ -46,7 +48,11 @@ function buildUrl(path: string, params: Params = {}): string {
 }
 
 async function get<T>(path: string, params?: Params): Promise<T> {
-  const res = await fetch(buildUrl(path, params));
+  return request<T>("GET", path, params);
+}
+
+async function request<T>(method: string, path: string, params?: Params): Promise<T> {
+  const res = await fetch(buildUrl(path, params), { method });
   if (!res.ok) {
     let message = res.statusText;
     let requestId: string | undefined;
@@ -63,6 +69,11 @@ async function get<T>(path: string, params?: Params): Promise<T> {
 }
 
 const enc = encodeURIComponent;
+
+export const EXPORT_DATASETS = [
+  "items", "least_items", "members", "activity", "basket_sizes", "top_pairs", "itemsets", "hubs", "repeat_rate",
+] as const;
+export type ExportDataset = (typeof EXPORT_DATASETS)[number];
 
 export const api = {
   summary: () => get<Summary>("/summary"),
@@ -87,7 +98,11 @@ export const api = {
     get<Itemset[]>("/itemsets", { min_support: minSupport, max_size: maxSize, top }),
   hubs: (k = 10) => get<HubItem[]>("/graph/hubs", { k }),
   clusters: (minWeight = 10) => get<Cluster[]>("/graph/clusters", { min_weight: minWeight }),
+  benchmarks: (repeats = 3) => get<Benchmark>("/benchmarks", { repeats }),
 
-  exportCsvUrl: () => buildUrl("/export/csv"),
+  /** Reloads every table from the CSV in config.ini. Discards all edits. */
+  importCsv: () => request<ImportReport>("POST", "/import", { confirm: "true" }),
+
+  exportCsvUrl: (dataset: ExportDataset, limit = 1000) => buildUrl("/export/csv", { dataset, limit }),
   exportXlsxUrl: () => buildUrl("/export/report.xlsx"),
 };

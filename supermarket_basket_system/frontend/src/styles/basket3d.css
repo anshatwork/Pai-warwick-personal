@@ -1,0 +1,134 @@
+.basket3d {
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  margin: 0;
+  perspective: 1100px;
+  perspective-origin: 50% 20%;
+  /* Everything scales from --size. Slat width = circumference / 28 slats, plus a hair of overlap. */
+  --r: calc(var(--size) * 0.36);
+  --h: calc(var(--size) * 0.38);
+  --slat: calc(var(--r) * 6.2832 / 28 * 1.04);
+}
+
+.b3-scene {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: translateY(calc(var(--size) * 0.12)) rotateX(-16deg);
+}
+
+.b3-spin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+  animation: b3-spin 18s linear infinite;
+}
+
+@keyframes b3-spin {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+/* Each slat is woven: horizontal bands in two kraft tones, offset on
+   alternate slats so the weave interlocks. */
+.b3-slat {
+  position: absolute;
+  width: var(--slat);
+  height: var(--h);
+  left: calc(var(--slat) / -2);
+  top: calc(var(--h) / -2);
+  transform: rotateY(var(--a)) translateZ(var(--r)) rotateX(-7deg);
+  transform-origin: 50% 100%;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.18), transparent 22%, transparent 78%, rgb(0 0 0 / 0.18)),
+    repeating-linear-gradient(180deg, #d9a465 0 11px, #b97c3d 11px 13px, #c98f4e 13px 24px, #8a5a2b 24px 26px);
+  border-radius: 2px;
+  backface-visibility: visible;
+}
+
+.b3-slat:nth-child(even) {
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.18), transparent 22%, transparent 78%, rgb(0 0 0 / 0.18)),
+    repeating-linear-gradient(180deg, #c98f4e 0 11px, #8a5a2b 11px 13px, #d9a465 13px 24px, #b97c3d 24px 26px);
+}
+
+.b3-rim {
+  position: absolute;
+  width: calc(var(--r) * 2 + 34px);
+  height: calc(var(--r) * 2 + 34px);
+  left: calc(var(--r) * -1 - 17px);
+  top: calc(var(--r) * -1 - 17px);
+  border-radius: 50%;
+  border: 13px solid #8a5a2b;
+  box-shadow: inset 0 0 0 3px #d9a465, 0 0 0 2px #6b4320;
+  transform: translateY(calc(var(--h) / -2 - 4px)) rotateX(90deg);
+}
+
+.b3-base {
+  position: absolute;
+  width: calc(var(--r) * 1.84);
+  height: calc(var(--r) * 1.84);
+  left: calc(var(--r) * -0.92);
+  top: calc(var(--r) * -0.92);
+  border-radius: 50%;
+  background: radial-gradient(circle, #8a5a2b, #6b4320);
+  transform: translateY(calc(var(--h) / 2)) rotateX(90deg);
+}
+
+.b3-handle {
+  position: absolute;
+  width: calc(var(--r) * 2 + 10px);
+  height: calc(var(--r) * 1.5);
+  left: calc(var(--r) * -1 - 5px);
+  top: calc(var(--h) / -2 - var(--r) * 1.5);
+  border: 12px solid #a86e34;
+  border-bottom: 0;
+  border-radius: calc(var(--r) * 1.2) calc(var(--r) * 1.2) 0 0;
+  box-shadow: inset 0 3px 0 #d9a465;
+}
+
+.b3-items {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+}
+
+.b3-item {
+  position: absolute;
+  font-size: calc(var(--size) * 0.19);
+  line-height: 1;
+  transform: translate3d(calc(var(--x) * var(--size) - 50%), calc(var(--y) * var(--size) - var(--h) * 0.95), var(--z));
+  animation: b3-drop 700ms cubic-bezier(0.3, 1.5, 0.5, 1) var(--delay) both;
+  filter: drop-shadow(0 6px 6px rgb(42 15 30 / 0.25));
+}
+
+@keyframes b3-drop {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--x) * var(--size) - 50%), calc(var(--y) * var(--size) - var(--h) * 0.95 - var(--size) * 0.7), var(--z));
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.b3-shadow {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 4%;
+  height: 9%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(20 4 12 / 0.45), transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b3-spin {
+    animation: none;
+    transform: rotateY(20deg);
+  }
+}

@@ -1,152 +1,99 @@
-.app {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  min-height: 100%;
-}
-
-/* ---- sidebar ---- */
-.sidebar {
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  padding: var(--space-5) var(--space-4);
+.shell {
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-2);
-  font-size: var(--text-lg);
-  font-weight: 700;
-}
-
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  font-size: var(--text-md);
-}
-
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.nav-item {
-  text-align: left;
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.nav-item:hover {
-  background: var(--surface-muted);
-  color: var(--text);
-}
-
-.nav-item[aria-current="page"] {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-/* ---- main column ---- */
-.main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
+/* ---- top bar ---- */
 .topbar {
-  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  gap: var(--s6);
+  padding: var(--s3) var(--s6);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
 }
 
-.topbar-title {
-  font-size: var(--text-lg);
+.wordmark {
+  font-family: var(--display);
+  font-size: var(--t-xl);
+  font-weight: 800;
+  font-variation-settings: "wdth" 75;
+  letter-spacing: -0.03em;
+  color: var(--beet);
+  text-decoration: none;
 }
 
-.search input {
-  width: 280px;
-  max-width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  font: inherit;
+.tabs {
+  display: flex;
+  gap: var(--s5);
 }
 
-.content {
-  padding: var(--space-6);
-}
-
-.placeholder {
-  color: var(--text-muted);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+.tab {
+  position: relative;
+  padding: var(--s2) 0;
+  color: var(--ink-soft);
+  text-decoration: none;
   white-space: nowrap;
 }
 
-/* ---- phones: sidebar becomes a top strip ---- */
-@media (max-width: 767px) {
-  .app {
-    grid-template-columns: 1fr;
-  }
+.tab:hover {
+  color: var(--ink);
+}
 
-  .sidebar {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-  }
+.tab[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 700;
+}
 
-  .brand-name {
-    display: none;
-  }
+.tab[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -13px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--beet);
+}
 
-  .nav {
-    flex-direction: row;
-  }
+.topbar-search {
+  width: 300px;
+}
 
-  .nav-item {
-    white-space: nowrap;
-  }
+.content {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--s6);
+}
 
+@media (max-width: 900px) {
   .topbar {
-    flex-wrap: wrap;
-    padding: var(--space-3) var(--space-4);
+    grid-template-columns: auto 1fr;
+    gap: var(--s3) var(--s4);
+    padding: var(--s3) var(--s4);
   }
 
-  .search,
-  .search input {
+  .tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow-x: auto;
+    gap: var(--s4);
+  }
+
+  .tab[aria-current="page"]::after {
+    bottom: -1px;
+  }
+
+  .topbar-search {
     width: 100%;
   }
 
   .content {
-    padding: var(--space-4);
+    padding: var(--s4);
   }
 }

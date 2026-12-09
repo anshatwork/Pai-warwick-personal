@@ -1,0 +1,178 @@
+.chart {
+  position: relative;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  touch-action: pan-y;
+}
+
+.chart-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.chart-axis {
+  fill: var(--ink-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-mark {
+  fill: var(--beet);
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--beet);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.chart-area {
+  fill: var(--beet-wash);
+  opacity: 0.6;
+}
+
+.chart-crosshair {
+  stroke: var(--ink-soft);
+  stroke-dasharray: 3 3;
+}
+
+.chart-dot {
+  fill: var(--beet);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+
+.chart-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 10px));
+  padding: var(--s1) var(--s3);
+  border-radius: var(--r-chip);
+  background: var(--ink);
+  color: var(--panel);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-tip strong {
+  margin-right: var(--s1);
+}
+
+/* ---- bar list ---- */
+.barlist {
+  container-type: inline-size;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.barlist-row {
+  display: grid;
+  grid-template-columns: 10.5rem minmax(3rem, 1fr) 3rem;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  padding: var(--s1) var(--s2);
+  border: 0;
+  border-radius: var(--r-chip);
+  background: transparent;
+  text-align: left;
+}
+
+button.barlist-row {
+  cursor: pointer;
+}
+
+button.barlist-row:hover {
+  background: var(--beet-wash);
+}
+
+.barlist-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barlist-track {
+  height: 10px;
+}
+
+.barlist-bar {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--beet);
+}
+
+.barlist-value {
+  text-align: right;
+  color: var(--ink-soft);
+}
+
+/* ---- table view ---- */
+.chart-table {
+  margin-top: var(--s3);
+  font-size: var(--t-sm);
+}
+
+.chart-table summary {
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.table-scroll {
+  max-height: 260px;
+  overflow: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+th {
+  font-weight: 700;
+}
+
+td.num {
+  text-align: right;
+}
+
+/* In a narrow panel the label would be cut off beside the bar, so the label
+   and value share one line and the bar runs full width underneath. */
+@container (max-width: 460px) {
+  .barlist-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "label value"
+      "track track";
+    row-gap: var(--s1);
+  }
+
+  .barlist-label {
+    grid-area: label;
+  }
+
+  .barlist-value {
+    grid-area: value;
+  }
+
+  .barlist-track {
+    grid-area: track;
+  }
+}

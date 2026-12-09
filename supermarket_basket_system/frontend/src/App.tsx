@@ -1,24 +1,31 @@
-import { useState } from "react";
-import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
+import BasketLab from "./pages/BasketLab";
+import Data from "./pages/Data";
+import Insights from "./pages/Insights";
+import Landing from "./pages/Landing";
 import Overview from "./pages/Overview";
-import { PAGES, type PageId } from "./pages";
+import { useRoute } from "./router";
 import "./styles/layout.css";
 import "./styles/components.css";
 
 export default function App() {
-  const [page, setPage] = useState<PageId>("overview");
-  const title = PAGES.find((p) => p.id === page)!.label;
+  const { page, params } = useRoute();
+  if (page === "home") return <Landing />;
 
   return (
-    <div className="app">
-      <Sidebar current={page} onSelect={setPage} />
-      <div className="main">
-        <TopBar title={title} />
-        <main className="content">
-          {page === "overview" ? <Overview /> : <p className="placeholder">{title} coming soon.</p>}
-        </main>
-      </div>
+    <div className="shell">
+      <TopBar current={page} />
+      <main className="content">
+        {page === "overview" ? (
+          <Overview />
+        ) : page === "lab" ? (
+          <BasketLab item={params.get("item")} />
+        ) : page === "insights" ? (
+          <Insights />
+        ) : (
+          <Data member={params.get("member")} />
+        )}
+      </main>
     </div>
   );
 }
