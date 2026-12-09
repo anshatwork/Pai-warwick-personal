@@ -25,7 +25,7 @@ def _known(algorithms: AlgorithmService, *items: str) -> list[str]:
     return names
 
 
-@router.get("/items/{item}/also-bought", response_model=list[AlsoBought])
+@router.get("/items/{item:path}/also-bought", response_model=list[AlsoBought])
 def also_bought(
     item: str,
     k: int = Query(10, ge=1, le=100),
@@ -37,7 +37,7 @@ def also_bought(
     return algorithms.also_bought(item, k, by).to_dict(orient="records")
 
 
-@router.get("/items/{item}/related", response_model=list[RelatedItem])
+@router.get("/items/{item:path}/related", response_model=list[RelatedItem])
 def related_items(
     item: str,
     depth: int = Query(2, ge=1, le=4),
