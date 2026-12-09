@@ -97,6 +97,52 @@ class AlgorithmService:
                              "size": [len(c) for c in comps],
                              "items": [", ".join(c) for c in comps]})
 
+    def benchmark(self, k: int = 10, repeats: int = 3, min_support: int = 3, max_size: int = 3) -> dict:
+        """Time each operation (best of ``repeats`` runs) and check that the graph
+        and the SQL self-join count every item pair identically.
+
+        Best-of-n is used because the fastest run is the one least disturbed by
+        other work on the machine [R29]. Returns plain dicts for JSON.
+        """
+        baskets = self.repo.all_baskets()
+        basket_sets = list(baskets.values())
+
+        def best(fn) -> float:
+            runs = []
+            for _ in range(repeats):
+                t0 = time.perf_counter()
+                fn()
+                runs.append(time.perf_counter() - t0)
+            return min(runs)
+
+        graph = ItemCooccurrenceGraph.from_baskets(basket_sets)
+        hub = next(iter(graph.most_connected(1)), (None, 0))[0]
+        a, b = next(((x, y) for x, y, _ in graph.edges()), (None, None))
+        cases = [
+            ("graph build", "O(sum m^2), m = items per basket",
+             lambda: ItemCooccurrenceGraph.from_baskets(basket_sets)),
+            ("top-k pairs (heap)", "O(E log k)", lambda: graph.top_pairs(k)),
+            ("also bought (heap)", "O(d log k), d = neighbours of the item",
+             lambda: graph.top_neighbours(hub, k) if hub else None),
+            ("pair check", "O(1)", lambda: graph.often_bought_together(a, b) if a else None),
+            ("related items (BFS)", "O(V + E)", lambda: graph.bfs_related(hub, 2) if hub else None),
+            ("frequent itemsets (Apriori)", "O(N * C(b', size)), b' = frequent items per basket",
+             lambda: apriori_frequent_itemsets(basket_sets, min_support, max_size)),
+            ("SQL self-join top pairs", "O(sum m^2) on every run", lambda: self.repo.sql_top_pairs(k)),
+        ]
+        operations = [{"operation": name, "complexity": big_o, "best_seconds": round(best(fn), 6)}
+                      for name, big_o, fn in cases]
+
+        # Agreement check: compare *every* pair, not just the top k, so ties at the cut-off cannot differ.
+        sql = self.repo.sql_top_pairs(max(graph.edge_count, 1))
+        sql_counts = {(r.item_a, r.item_b): int(r.baskets) for r in sql.itertuples()}
+        graph_counts = {(x, y): int(w) for x, y, w in graph.edges()}
+        return {
+            "baskets": graph.n_baskets, "items": graph.node_count, "pairs": graph.edge_count,
+            "repeats": repeats, "operations": operations,
+            "graph_matches_sql": graph_counts == sql_counts, "pairs_compared": len(graph_counts),
+        }
+
     def frequent_itemsets(self, min_support: int = 3, max_size: int = 3, top: int = 10) -> pd.DataFrame:
         t0 = time.perf_counter()
         baskets = list(self.repo.all_baskets().values())

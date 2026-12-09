@@ -10,7 +10,7 @@ from basket_system.algorithm_service import AlgorithmService
 from basket_system.data_cleaner import DataCleaner
 
 from ..dependencies import get_algorithms
-from ..schemas import AlsoBought, Cluster, HubItem, ItemPair, Itemset, PairCheck, Recommendation, RelatedItem
+from ..schemas import AlsoBought, Benchmark, Cluster, HubItem, ItemPair, Itemset, PairCheck, Recommendation, RelatedItem
 
 router = APIRouter(tags=["algorithms"])
 
@@ -110,3 +110,15 @@ def product_clusters(
     """Connected groups of items when weak edges are ignored (iterative DFS)."""
     return [Cluster(cluster=i, size=len(c), items=c)
             for i, c in enumerate(algorithms.clusters(min_weight), start=1)]
+
+
+@router.get("/benchmarks", response_model=Benchmark)
+def benchmarks(
+    repeats: int = Query(3, ge=1, le=20, description="runs per operation; the fastest is reported"),
+    k: int = Query(10, ge=1, le=100),
+    algorithms: AlgorithmService = Depends(get_algorithms),
+) -> dict:
+    """Measured run time of each algorithm next to its Big-O, plus a check that
+    the graph and the SQL self-join agree on every pair count. Timings depend on
+    the machine, so quote them with the dataset size shown here."""
+    return algorithms.benchmark(k=k, repeats=repeats)

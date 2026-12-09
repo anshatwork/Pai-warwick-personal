@@ -195,7 +195,10 @@ class BasketRepository:
         graph pays that cost once at build time.
         """
         return self._df(
-            """SELECT a.item_name AS item_a, b.item_name AS item_b, COUNT(*) AS baskets
+            # x.item_id < y.item_id counts each pair once; MIN/MAX then name it
+            # alphabetically, like the graph, instead of in item-ID (insertion) order.
+            """SELECT MIN(a.item_name, b.item_name) AS item_a, MAX(a.item_name, b.item_name) AS item_b,
+                      COUNT(*) AS baskets
                FROM basket_items x
                JOIN basket_items y ON x.transaction_id = y.transaction_id AND x.item_id < y.item_id
                JOIN items a ON a.item_id = x.item_id

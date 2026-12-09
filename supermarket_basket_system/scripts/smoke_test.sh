@@ -32,6 +32,7 @@ check GET  "/records?limit=5" 200
 check GET  "/pairs/top?k=3" 200
 check GET  "/itemsets?min_support=20" 200
 check GET  "/items/search?q=mil" 200
+check GET  "/benchmarks?repeats=1" 200
 check GET  "/export/csv?dataset=items" 200
 check GET  "/export/report.xlsx" 200
 check GET  "/charts/top-items.png" 200

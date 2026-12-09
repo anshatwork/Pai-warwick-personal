@@ -68,3 +68,15 @@ def test_edits_that_would_duplicate_a_row_raise_conflict(app):
     with pytest.raises(ValueError):
         app.repo.rename_item("milk", "   ")
     assert app.repo.counts()["unique_items"] == 4  # nothing changed
+
+
+def test_sql_pairs_are_named_alphabetically_like_the_graph(app):
+    # 'zucchini' gets a smaller item_id than 'apple', so ID order is not alphabetical.
+    app.repo.add_basket_item(7, "2015-03-01", "zucchini")
+    app.repo.add_basket_item(7, "2015-03-01", "apple")
+    rows = app.repo.sql_top_pairs(100)
+    assert ("apple", "zucchini") in set(zip(rows["item_a"], rows["item_b"], strict=True))
+    assert (rows["item_a"] < rows["item_b"]).all()
+    app.algorithms.invalidate()
+    graph = {(a, b): w for a, b, w in app.algorithms.graph.edges()}
+    assert graph == {(r.item_a, r.item_b): r.baskets for r in rows.itertuples()}
