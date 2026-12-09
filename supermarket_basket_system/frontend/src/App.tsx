@@ -1,3 +1,22 @@
+import { useState } from "react";
+import Sidebar from "./components/Sidebar";
+import TopBar from "./components/TopBar";
+import { PAGES, type PageId } from "./pages";
+import "./styles/layout.css";
+
 export default function App() {
-  return <h1>Basket Analytics</h1>;
+  const [page, setPage] = useState<PageId>("overview");
+  const title = PAGES.find((p) => p.id === page)!.label;
+
+  return (
+    <div className="app">
+      <Sidebar current={page} onSelect={setPage} />
+      <div className="main">
+        <TopBar title={title} />
+        <main className="content">
+          <p className="placeholder">{title} coming soon.</p>
+        </main>
+      </div>
+    </div>
+  );
 }
