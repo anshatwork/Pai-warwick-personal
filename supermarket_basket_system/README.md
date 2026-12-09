@@ -25,17 +25,66 @@ Tested with Python 3.14, pandas 3.1, matplotlib 3.11, NetworkX 3.7 and pytest 9.
 ```bash
 python main.py            # interactive menu
 python main.py --demo     # run everything once (import, analytics, algorithms, charts, Excel report)
+python main.py --help     # list the one-shot commands
 python -m pytest          # run the unit tests
 ```
 
+The one-shot commands call the same methods as the menu, so they can be scripted:
+
+| Brief task | Example |
+|---|---|
+| Load / refresh | `python main.py import` (**wipes all edits**) |
+| View and filter | `python main.py records --member 1000 --month 7 --year 2015 --limit 0 --save` |
+| SQL | `python main.py sql "SELECT item_name FROM items LIMIT 5"` (SELECT only) |
+| Statistics | `python main.py summary`, `python main.py report top-items -k 5` |
+| Algorithms | `also-bought "whole milk"`, `recommend bread butter`, `pairs -k 5`, `itemsets --max-size 3`, `check-pair A B`, `related ITEM`, `hubs`, `clusters --min-weight 50` |
+| CRUD | `add MEMBER DATE ITEM`, `set-quantity TX ITEM N`, `rename OLD NEW`, `move TX DATE`, `remove-item TX ITEM`, `delete-basket TX --yes`, `basket TX` |
+| Charts and export | `python main.py charts --focus "whole milk"`, `python main.py export excel` |
+
+Exit codes: 0 success, 1 a handled error (unknown item, conflict, empty database), 2 a bad argument.
+
 Outputs are written to `output/`: `basket.db`, `charts/*.png`, `exports/*.csv|xlsx` and `activity.log`.
+
+## HTTP API
+
+A FastAPI layer exposes the same services to a web frontend. All routes are under `/api`; `repository.py` is still the only place that runs SQL.
+
+```bash
+uvicorn api.main:app --reload     # interactive docs at http://127.0.0.1:8000/docs
+```
+
+| Group | Routes |
+|---|---|
+| Health | `GET /health` |
+| Analytics | `GET /summary`, `/items`, `/items/search`, `/items/repeat-rate`, `/members/top`, `/activity`, `/basket-sizes` |
+| Records | `GET /records` (filters and paging), `GET /baskets/{id}` |
+| Algorithms | `GET /items/{item}/also-bought`, `/items/{item}/related`, `/recommendations`, `/pairs/top`, `/pairs/check`, `/itemsets`, `/graph/hubs`, `/graph/clusters` |
+| Evidence | `GET /benchmarks` (timings with Big-O, and a graph-vs-SQL agreement check) |
+| Edits | `POST /baskets/items`, `PATCH`/`DELETE /baskets/{id}`, `PATCH`/`DELETE /baskets/{id}/items/{item}`, `PATCH /items/{item}` |
+| Admin | `POST /import?confirm=true` (**wipes all edits**) |
+| Downloads | `GET /export/csv?dataset=...`, `GET /export/report.xlsx`, `GET /charts/{name}.png` |
+
+Errors always look like `{"error": {"status", "message", "fields", "request_id"}}`; the same `request_id` appears in the `X-Request-ID` header and in the server log.
+
+Optional environment variables: `BASKET_CONFIG` (another config.ini) and `BASKET_DATABASE` (SQLite file) apply to both the CLI and the API; `BASKET_CORS_ORIGINS` (comma-separated frontend origins; default is the local Vite and CRA ports) applies to the API.
+
+### Checks
+
+```bash
+ruff check .               # lint (rules in ruff.toml)
+python -m pytest -q        # unit and API tests
+./scripts/smoke_test.sh    # starts the server and calls the main routes (reloads the CSV!)
+./scripts/cli_smoke.sh     # runs the one-shot commands against a throwaway database
+```
+
+The same checks plus a secret scan run on every pull request through `.github/workflows/ci.yml`.
 
 ## Project structure
 
 ```
 config.ini                 settings (paths, duplicate policy, thresholds)
 sql/schema.sql             tables, keys, indexes, view
-main.py                    entry point (argparse)
+main.py                    entry point
 basket_system/
   app.py                   composition root: wires all services together
   config.py                AppConfig (configparser + dataclass)
@@ -52,9 +101,11 @@ basket_system/
     frequent_itemsets.py   Apriori frequent-itemset mining
   visualisation.py         VisualisationService: 5 charts
   exporter.py              ReportExporter: CSV and Excel
-  ui_cli.py                UserInterface: menu, input validation
-tests/                     pytest suite (cleaning, structures, repository, CRUD, exports)
-scripts/                   synthetic sample generator
+  ui_cli.py                UserInterface: menu, input validation (input and output injectable for tests)
+  cli.py                   one-shot commands (argparse) and exit codes
+api/                       FastAPI app: routers (one file per topic), schemas, errors, graph cache, settings
+tests/                     pytest suite (cleaning, structures, repository, CRUD, exports, HTTP API, CLI)
+scripts/                   synthetic sample generator, API and CLI smoke tests
 ```
 
 ## Database schema
