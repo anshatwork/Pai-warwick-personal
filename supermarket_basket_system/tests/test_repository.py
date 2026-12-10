@@ -123,3 +123,12 @@ def test_graph_rename_moves_edges_and_counts():
     assert "a" not in g and g.weight("z", "b") == 1 and g.weight("c", "z") == 1 and g.item_baskets("z") == 2
     with pytest.raises(ValueError):
         g.rename_item("b", "c")
+
+
+def test_recommend_uses_exact_index_for_several_items_and_falls_back(app):
+    exact = app.algorithms.recommend(["Bread", "butter"])
+    assert list(exact["item"]) == ["jam", "milk"] and set(exact["method"]) == {"exact"}
+    fallback = app.algorithms.recommend(["milk", "jam"])         # no basket holds both
+    assert set(fallback["method"]) == {"pairwise"} and {"bread", "butter"} <= set(fallback["item"])
+    app.add_item(2, "2015-01-01", "jam")                            # edit drops the index ...
+    assert app.algorithms.recommend(["bread", "butter"]).iloc[0]["co_baskets"] == 2   # ... and it is rebuilt

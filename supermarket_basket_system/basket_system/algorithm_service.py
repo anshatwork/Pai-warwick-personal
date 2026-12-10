@@ -14,7 +14,7 @@ import pandas as pd
 from .activity_logger import ActivityLogger
 from .data_cleaner import DataCleaner
 from .repository import BasketRepository
-from .structures import ItemCooccurrenceGraph, apriori_frequent_itemsets
+from .structures import BasketIndex, ItemCooccurrenceGraph, apriori_frequent_itemsets
 
 
 class AlgorithmService:
@@ -22,6 +22,7 @@ class AlgorithmService:
         self.repo = repository
         self.logger = logger or ActivityLogger()
         self._graph: ItemCooccurrenceGraph | None = None
+        self._index: BasketIndex | None = None  # item -> baskets, for exact multi-item recommendations
         self.timings: dict[str, float] = {}
 
     # ---- structure lifecycle ------------------------------------------------
@@ -50,14 +51,23 @@ class AlgorithmService:
         """The graph if it has been built, without triggering a build."""
         return self._graph
 
+    @property
+    def index(self) -> BasketIndex:
+        """Built on first use from the database; dropped after any edit."""
+        if self._index is None:
+            self._index = BasketIndex.from_baskets(self.repo.all_baskets())
+        return self._index
+
     def invalidate(self) -> None:
         self._graph = None
+        self._index = None
 
     def sync_basket(self, before: set[str], after: set[str]) -> None:
         """Apply one basket's change to the graph in place: remove its old item
         set, add the new one. O(b^2) for a basket of b items, instead of the
         O(sum of b^2) full rebuild. If the graph has not been built yet there is
         nothing to update: it will be built from the database when first used."""
+        self._index = None  # cheap to rebuild (one pass over basket lines) and only used by recommend
         if self._graph is None or before == after:
             return
         if before:
@@ -67,6 +77,7 @@ class AlgorithmService:
 
     def sync_rename(self, old: str, new: str) -> None:
         """Rename a node in place after an item rename. O(deg(old))."""
+        self._index = None
         if self._graph is not None:
             self._graph.rename_item(self._norm(old), self._norm(new))
 
@@ -85,8 +96,23 @@ class AlgorithmService:
         return pd.DataFrame(rows, columns=["item", "co_baskets", "confidence", "lift"])
 
     def recommend(self, items: list[str], k: int = 10) -> pd.DataFrame:
-        recs = self.graph.recommend([self._norm(i) for i in items], k)
-        return pd.DataFrame([r.__dict__ for r in recs], columns=["item", "score", "co_baskets", "lift"])
+        """'Customers who bought these also bought ...'
+
+        For two or more known items the answer is exact: the inverted index
+        finds the baskets holding *all* of them and ranks what else those
+        baskets hold by baskets above chance (method 'exact'). score is then
+        the exact confidence P(item | all seeds). If no basket holds them all,
+        or for a single item, the graph's pairwise average is used ('pairwise').
+        """
+        columns = ["item", "score", "co_baskets", "lift", "method"]
+        seeds = list(dict.fromkeys(s for s in (self._norm(i) for i in items) if s in self.graph))
+        if len(seeds) > 1:
+            exact = self.index.recommend(seeds, k)
+            if exact:
+                return pd.DataFrame([{"item": c, "score": round(conf, 4), "co_baskets": n, "lift": round(lift, 3),
+                                      "method": "exact"} for c, n, conf, lift, _ in exact], columns=columns)
+        recs = self.graph.recommend(seeds, k)
+        return pd.DataFrame([{**r.__dict__, "method": "pairwise"} for r in recs], columns=columns)
 
     def top_pairs(self, k: int = 10, min_weight: int = 1) -> pd.DataFrame:
         g = self.graph  # build first so the timing below measures only the query

@@ -138,3 +138,24 @@ def test_apriori_matches_brute_force(seed):
         brute = Counter(c for b in baskets for c in combinations(sorted(b), size))
         expected = {s: n for s, n in brute.items() if n >= 4}
         assert levels.get(size, {}) == expected
+
+
+def test_basket_index_intersects_and_recommends_exactly():
+    from basket_system.structures import BasketIndex
+    index = BasketIndex.from_baskets(dict(enumerate(BASKETS)))
+    assert index.baskets_with_all(["bread", "butter"]) == {0, 1, 2}
+    assert index.baskets_with_all(["milk", "jam"]) == set()
+    # Of the 3 baskets with bread AND butter: jam in 1 (expected 3 * 1/4), milk in 1 (expected 3 * 2/4).
+    (jam, milk) = index.recommend(["bread", "butter"], k=2)
+    assert jam[:2] == ("jam", 1) and jam[2] == pytest.approx(1 / 3) and jam[4] == pytest.approx(0.25)
+    assert milk[0] == "milk" and milk[3] == pytest.approx((1 / 3) / (2 / 4))
+    assert index.recommend(["milk", "jam"]) == []
+
+
+def test_exact_recommendation_differs_from_pairwise_average():
+    """c is bought with a and with b, but never with both; d only ever with both."""
+    from basket_system.structures import BasketIndex
+    baskets = [{"a", "c"}] * 4 + [{"b", "c"}] * 4 + [{"a", "b", "d"}] * 2 + [{"e"}] * 4
+    graph = ItemCooccurrenceGraph.from_baskets(baskets)
+    assert graph.recommend(["a", "b"], k=1)[0].item == "c"        # pairwise average is misled
+    assert BasketIndex.from_baskets(dict(enumerate(baskets))).recommend(["a", "b"], k=1)[0][0] == "d"
