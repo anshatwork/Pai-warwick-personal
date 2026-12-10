@@ -80,3 +80,46 @@ def test_sql_pairs_are_named_alphabetically_like_the_graph(app):
     app.algorithms.invalidate()
     graph = {(a, b): w for a, b, w in app.algorithms.graph.edges()}
     assert graph == {(r.item_a, r.item_b): r.baskets for r in rows.itertuples()}
+
+
+# ---- CRUD keeps the co-occurrence graph in step without a rebuild ----------------
+def _snapshot(graph):
+    return graph.n_baskets, {i: (graph.item_baskets(i), graph.neighbours(i)) for i in graph.items()}
+
+
+def _rebuilt(app):
+    from basket_system.structures import ItemCooccurrenceGraph
+    return ItemCooccurrenceGraph.from_baskets(app.repo.all_baskets().values())
+
+
+def test_edits_update_the_graph_in_place_and_match_a_rebuild(app):
+    graph = app.algorithms.graph                       # build it once
+    tx = app.add_item(1, "2015-01-01", "tea")          # existing basket gains an item
+    app.add_item(1, "2015-01-01", "tea")               # same item again: quantity only
+    new_tx = app.add_item(8, "2015-05-05", "Jam")      # brand-new basket
+    app.add_item(8, "2015-05-05", "milk")
+    app.update_quantity(tx, "bread", 4)
+    app.move_basket_date(new_tx, "2015-06-06")
+    app.delete_item(tx, "milk")
+    app.rename_item("jam", "jam jar")
+    app.delete_basket(app.repo.find_transaction_id(2, "2015-01-01"))
+    app.delete_item(new_tx, "milk")
+    app.delete_item(new_tx, "jam jar")                 # last item: the basket goes too
+    assert app.algorithms.graph is graph               # updated, not replaced
+    assert _snapshot(graph) == _snapshot(_rebuilt(app))
+
+
+def test_edits_before_the_graph_is_built_do_not_build_it(app):
+    app.algorithms.invalidate()
+    app.add_item(5, "2015-03-03", "tea")
+    assert app.algorithms.built_graph is None
+    assert "tea" in app.algorithms.graph                # built later from the database
+
+
+def test_graph_rename_moves_edges_and_counts():
+    from basket_system.structures import ItemCooccurrenceGraph
+    g = ItemCooccurrenceGraph.from_baskets([{"a", "b"}, {"a", "c"}])
+    g.rename_item("a", "z")
+    assert "a" not in g and g.weight("z", "b") == 1 and g.weight("c", "z") == 1 and g.item_baskets("z") == 2
+    with pytest.raises(ValueError):
+        g.rename_item("b", "c")

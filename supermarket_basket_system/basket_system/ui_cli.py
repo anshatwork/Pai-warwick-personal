@@ -156,32 +156,31 @@ class UserInterface:
         self.out(" a) add item to basket  b) update quantity  c) rename item\n"
               " d) change basket date  e) delete item from basket  f) delete basket  g) view basket")
         op = (self.ask_text("Choice") or "").lower()
-        repo = self.app.repo
+        app, repo = self.app, self.app.repo  # edits go through app, which keeps the graph in step
         if op == "a":
-            tx = repo.add_basket_item(self.ask_int("Member number", minimum=1), self.ask_date("Date"),
-                                      self.ask_text("Item"), self.ask_int("Quantity", minimum=1))
+            tx = app.add_item(self.ask_int("Member number", minimum=1), self.ask_date("Date"),
+                              self.ask_text("Item"), self.ask_int("Quantity", minimum=1))
             self.out(f"  Saved in basket {tx}.")
         elif op == "b":
-            repo.update_quantity(self.ask_int("Transaction id"), self.ask_text("Item"),
+            app.update_quantity(self.ask_int("Transaction id"), self.ask_text("Item"),
                                  self.ask_int("New quantity", minimum=1))
         elif op == "c":
-            repo.rename_item(self.ask_text("Current name"), self.ask_text("New name"))
+            app.rename_item(self.ask_text("Current name"), self.ask_text("New name"))
         elif op == "d":
-            repo.move_basket_date(self.ask_int("Transaction id"), self.ask_date("New date"))
+            app.move_basket_date(self.ask_int("Transaction id"), self.ask_date("New date"))
         elif op == "e":
-            repo.delete_basket_item(self.ask_int("Transaction id"), self.ask_text("Item"))
+            app.delete_item(self.ask_int("Transaction id"), self.ask_text("Item"))
         elif op == "f":
             tx = self.ask_int("Transaction id")
             self.show(repo.get_basket(tx), "basket")
             if (self.ask_text("Type DELETE to confirm") or "") == "DELETE":
-                repo.delete_basket(tx)
+                app.delete_basket(tx)
         elif op == "g":
             self.show(repo.get_basket(self.ask_int("Transaction id")), "basket")
             return
         else:
             self.out("  Unknown choice.")
             return
-        self.app.algorithms.invalidate()  # graph must be rebuilt after data changes
         self.out("  Done.")
 
     def reports(self) -> None:

@@ -23,6 +23,7 @@ Adjacency map or adjacency matrix?
 
 Complexities (V = items, E = edges, b = items in one basket, N = baskets):
   add_basket / remove_basket ...... O(b^2)       (every pair in the basket)
+  rename_item ..................... O(deg(item))
   build from N baskets ............ O(sum of b^2) ~ O(N * b_avg^2)
   weight(a, b) / often_bought ..... O(1) average
   top_neighbours(item, k) ......... O(deg(item) * log k)
@@ -100,6 +101,19 @@ class ItemCooccurrenceGraph:
             if self._item_baskets[item] == 0:
                 del self._item_baskets[item]
                 del self._adj[item]
+
+    def rename_item(self, old: str, new: str) -> None:
+        """Give a node a new name, keeping its edges and counts. O(deg(old)):
+        each neighbour's dict entry is moved once."""
+        if old not in self._adj or old == new:
+            return
+        if new in self._adj:
+            raise ValueError(f"An item called '{new}' is already in the graph")
+        neighbours = self._adj.pop(old)
+        for nbr in neighbours:
+            self._adj[nbr][new] = self._adj[nbr].pop(old)
+        self._adj[new] = neighbours
+        self._item_baskets[new] = self._item_baskets.pop(old)
 
     # ---- basic queries ---------------------------------------------------
     @property

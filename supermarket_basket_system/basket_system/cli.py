@@ -196,25 +196,24 @@ def _table(app: BasketApplication, args: argparse.Namespace) -> pd.DataFrame | N
 
 def _edit(app: BasketApplication, args: argparse.Namespace, out: Printer) -> bool:
     """CRUD commands. Returns False if the command is not one of them."""
-    repo = app.repo
+    # Edits go through app, which updates the graph in place (same as the menu).
     if args.command == "add":
-        tx = repo.add_basket_item(args.member, args.date, args.item, args.quantity)
+        tx = app.add_item(args.member, args.date, args.item, args.quantity)
         out(f"Saved in basket {tx}.")
     elif args.command == "set-quantity":
-        repo.update_quantity(args.transaction, args.item, args.quantity)
+        app.update_quantity(args.transaction, args.item, args.quantity)
     elif args.command == "rename":
-        repo.rename_item(args.old, args.new)
+        app.rename_item(args.old, args.new)
     elif args.command == "move":
-        repo.move_basket_date(args.transaction, args.date)
+        app.move_basket_date(args.transaction, args.date)
     elif args.command == "remove-item":
-        repo.delete_basket_item(args.transaction, args.item)
+        app.delete_item(args.transaction, args.item)
     elif args.command == "delete-basket":
         if not args.yes:
             raise ValueError("delete-basket needs --yes to confirm; it cannot be undone")
-        repo.delete_basket(args.transaction)
+        app.delete_basket(args.transaction)
     else:
         return False
-    app.algorithms.invalidate()  # same rule as the menu: the graph is rebuilt after edits
     out("Done.")
     return True
 

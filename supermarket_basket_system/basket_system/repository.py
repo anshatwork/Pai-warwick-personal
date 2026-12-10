@@ -94,6 +94,19 @@ class BasketRepository:
             raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
         return df
 
+    @staticmethod
+    def normalise_date(value: date | str) -> str:
+        """The form dates are stored in: 'YYYY-MM-DD'."""
+        return str(pd.to_datetime(value).date())
+
+    def basket_item_names(self, transaction_id: int | None) -> set[str]:
+        """The set of item names in a basket (empty if there is no such basket)."""
+        if transaction_id is None:
+            return set()
+        return {r[0] for r in self.conn.execute(
+            "SELECT i.item_name FROM basket_items bi JOIN items i ON i.item_id = bi.item_id "
+            "WHERE bi.transaction_id = ?", (int(transaction_id),))}
+
     def find_transaction_id(self, member_id: int, purchase_date: str) -> int | None:
         row = self.conn.execute(
             "SELECT transaction_id FROM transactions WHERE member_id = ? AND purchase_date = ?",
@@ -228,7 +241,7 @@ class BasketRepository:
         """
         if quantity < 1:
             raise ValueError("Quantity must be at least 1")
-        purchase_date = str(pd.to_datetime(purchase_date).date())
+        purchase_date = self.normalise_date(purchase_date)
         with self.conn:
             self.conn.execute("INSERT OR IGNORE INTO members(member_id) VALUES (?)", (int(member_id),))
             self.conn.execute(
@@ -268,7 +281,7 @@ class BasketRepository:
         self.logger.action(f"RENAME item '{old_name}' -> '{new_name}'")
 
     def move_basket_date(self, transaction_id: int, new_date: str) -> None:
-        new_date = str(pd.to_datetime(new_date).date())
+        new_date = self.normalise_date(new_date)
         try:
             with self.conn:
                 cur = self.conn.execute("UPDATE transactions SET purchase_date = ? WHERE transaction_id = ?",

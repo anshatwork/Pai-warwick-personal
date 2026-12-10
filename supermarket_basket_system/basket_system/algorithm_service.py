@@ -53,6 +53,23 @@ class AlgorithmService:
     def invalidate(self) -> None:
         self._graph = None
 
+    def sync_basket(self, before: set[str], after: set[str]) -> None:
+        """Apply one basket's change to the graph in place: remove its old item
+        set, add the new one. O(b^2) for a basket of b items, instead of the
+        O(sum of b^2) full rebuild. If the graph has not been built yet there is
+        nothing to update: it will be built from the database when first used."""
+        if self._graph is None or before == after:
+            return
+        if before:
+            self._graph.remove_basket(before)
+        if after:
+            self._graph.add_basket(after)
+
+    def sync_rename(self, old: str, new: str) -> None:
+        """Rename a node in place after an item rename. O(deg(old))."""
+        if self._graph is not None:
+            self._graph.rename_item(self._norm(old), self._norm(new))
+
     @staticmethod
     def _norm(item: str) -> str:
         return DataCleaner.normalise_item(item)
