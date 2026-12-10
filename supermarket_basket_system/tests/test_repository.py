@@ -115,3 +115,33 @@ def test_deletes_leave_no_empty_baskets_or_orphan_members(app):
     assert app.repo.counts()["unique_members"] == members
     app.repo.delete_basket(app.repo.find_transaction_id(1, "2015-01-02"))
     assert app.repo.counts()["unique_members"] == members - 1
+
+
+# ---- filters: same answers as the view, but through indexes ------------------------
+def _view_lines(app, **f):
+    """The old implementation, kept here as a test oracle: filter the view."""
+    conds = [("member_id = ?", f.get("member_id")),
+             ("item_name LIKE ?", f"%{f['item']}%" if f.get("item") else None),
+             ("purchase_date >= ?", f.get("start")), ("purchase_date <= ?", f.get("end")),
+             ("basket_size >= ?", f.get("min_size")), ("basket_size <= ?", f.get("max_size")),
+             ("CAST(strftime('%m', purchase_date) AS INTEGER) = ?", f.get("month")),
+             ("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?", f.get("year"))]
+    used = [(sql, v) for sql, v in conds if v is not None]
+    where = (" WHERE " + " AND ".join(sql for sql, _ in used)) if used else ""
+    return app.repo._df("SELECT * FROM v_basket_lines" + where +
+                        " ORDER BY purchase_date, member_id, transaction_id, item_name", [v for _, v in used])
+
+
+FILTER_CASES = [{}, {"member_id": 1}, {"item": "butter"}, {"item": "BUT"}, {"start": "2015-01-02"},
+                {"end": "2015-01-01"}, {"month": 2}, {"year": 2015}, {"year": 2014}, {"min_size": 3},
+                {"max_size": 2}, {"member_id": 1, "month": 1, "min_size": 3}, {"item": "milk", "year": 2015}]
+
+
+@pytest.mark.parametrize("filters", FILTER_CASES)
+def test_filters_match_the_view(app, filters):
+    app.repo.add_basket_item(7, "2014-12-31", "bread")       # a second year, for the year/month filters
+    got = app.repo.filter_lines(limit=None, **filters)
+    oracle = filters | ({"item": filters["item"].lower()} if "item" in filters else {})
+    assert got.to_dict("records") == _view_lines(app, **oracle).to_dict("records")
+    assert app.repo.count_lines(**filters) == len(got)
+

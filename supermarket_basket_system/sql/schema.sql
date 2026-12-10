@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS basket_items (
 -- member_id, so member searches are covered; date and item need their own.
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(purchase_date);
 CREATE INDEX IF NOT EXISTS idx_basket_items_item ON basket_items(item_id);
+-- Month-of-any-year searches: an index on the expression itself. SQLite uses it
+-- only when the query repeats the same expression, which _where() does [R11].
+CREATE INDEX IF NOT EXISTS idx_transactions_month ON transactions(substr(purchase_date, 6, 2));
 
 -- Clean-up rules kept in the database, so they hold for every delete path
 -- (CLI, API or a future tool), not only for code that remembers them [R7]:

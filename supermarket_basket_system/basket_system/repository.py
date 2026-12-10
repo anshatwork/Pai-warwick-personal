@@ -44,28 +44,51 @@ class BasketRepository:
     # =====================================================================
     # READ / SEARCH
     # =====================================================================
-    @staticmethod
-    def _where(member_id: int | None = None, item: str | None = None,
+    # Basket size of the row's basket, found through the basket_items primary
+    # key (transaction_id, item_id): O(log n + b) per basket, no full scan.
+    _BASKET_SIZE = "(SELECT COUNT(*) FROM basket_items s WHERE s.transaction_id = t.transaction_id)"
+
+    @classmethod
+    def _where(cls, member_id: int | None = None, item: str | None = None,
                start: date | str | None = None, end: date | str | None = None,
                min_size: int | None = None, max_size: int | None = None,
                month: int | None = None, year: int | None = None) -> tuple[str, list]:
-        """Build a WHERE clause for v_basket_lines from optional filters.
+        """Build a WHERE clause over transactions t / basket_items bi.
 
+        Every condition is written so SQLite can use an index ("sargable"):
+          member      t.member_id = ?            -> UNIQUE(member_id, purchase_date) index
+          date range  t.purchase_date >= / <= ?  -> idx_transactions_date
+          year        a date range, not strftime('%Y', ...) = ?, which hides the column
+          month       substr(t.purchase_date, 6, 2) = ?  -> idx_transactions_month,
+                      an index on that exact expression
+          item        bi.item_id IN (item ids whose name matches) -> idx_basket_items_item;
+                      the LIKE '%text%' only scans the small items table
+        Basket size has no index (it is computed per basket), so a size-only
+        filter still reads every basket once.
         The clause is assembled from fixed fragments; user values only ever
         go into the parameter list, so this is injection-safe [R7].
         """
-        conditions = [  # (SQL fragment, value); a condition is used only when its value is given
-            ("member_id = ?", None if member_id is None else int(member_id)),
-            ("item_name LIKE ?", f"%{DataCleaner.normalise_item(item)}%" if item else None),
-            ("purchase_date >= ?", str(start) if start else None),
-            ("purchase_date <= ?", str(end) if end else None),
-            ("basket_size >= ?", None if min_size is None else int(min_size)),
-            ("basket_size <= ?", None if max_size is None else int(max_size)),
-            ("CAST(strftime('%m', purchase_date) AS INTEGER) = ?", None if month is None else int(month)),
-            ("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?", None if year is None else int(year)),
-        ]
-        clauses = [sql for sql, value in conditions if value is not None]
-        params = [value for _, value in conditions if value is not None]
+        conditions: list[tuple[str, list]] = []  # (SQL fragment, its parameters)
+        if member_id is not None:
+            conditions.append(("t.member_id = ?", [int(member_id)]))
+        if item:
+            conditions.append(("bi.item_id IN (SELECT item_id FROM items WHERE item_name LIKE ?)",
+                               [f"%{DataCleaner.normalise_item(item)}%"]))
+        if start:
+            conditions.append(("t.purchase_date >= ?", [str(start)]))
+        if end:
+            conditions.append(("t.purchase_date <= ?", [str(end)]))
+        if year is not None:
+            conditions.append(("t.purchase_date >= ? AND t.purchase_date < ?",
+                               [f"{int(year):04d}-01-01", f"{int(year) + 1:04d}-01-01"]))
+        if month is not None:
+            conditions.append(("substr(t.purchase_date, 6, 2) = ?", [f"{int(month):02d}"]))
+        if min_size is not None:
+            conditions.append((f"{cls._BASKET_SIZE} >= ?", [int(min_size)]))
+        if max_size is not None:
+            conditions.append((f"{cls._BASKET_SIZE} <= ?", [int(max_size)]))
+        clauses = [sql for sql, _ in conditions]
+        params = [value for _, values in conditions for value in values]
         return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
     def filter_lines(self, member_id: int | None = None, item: str | None = None,
@@ -73,11 +96,19 @@ class BasketRepository:
                      min_size: int | None = None, max_size: int | None = None,
                      month: int | None = None, year: int | None = None,
                      limit: int | None = 1000, offset: int = 0) -> pd.DataFrame:
-        """Filter basket lines by any combination of criteria, one page at a time."""
+        """Filter basket lines by any combination of criteria, one page at a time.
+
+        Returns the same columns as the v_basket_lines view, but queries the
+        tables directly: the view computes basket_size with a window function
+        over *every* line first, so no filter on it could use an index."""
         where, params = self._where(member_id, item, start, end, min_size, max_size, month, year)
-        sql = "SELECT * FROM v_basket_lines" + where
+        sql = (f"SELECT t.transaction_id, t.member_id, t.purchase_date, i.item_name, bi.quantity, "
+               f"{self._BASKET_SIZE} AS basket_size "
+               "FROM transactions t "
+               "JOIN basket_items bi ON bi.transaction_id = t.transaction_id "
+               "JOIN items i ON i.item_id = bi.item_id" + where)
         # transaction_id breaks ties so every page has a stable, repeatable order.
-        sql += " ORDER BY purchase_date, member_id, transaction_id, item_name"
+        sql += " ORDER BY t.purchase_date, t.member_id, t.transaction_id, i.item_name"
         if limit or offset:
             sql += " LIMIT ? OFFSET ?"  # SQLite needs a LIMIT before OFFSET; -1 means no limit
             params += [int(limit) if limit else -1, int(offset)]
@@ -86,7 +117,9 @@ class BasketRepository:
     def count_lines(self, **filters) -> int:
         """Number of lines matching the same filters as filter_lines (for paging)."""
         where, params = self._where(**filters)
-        return int(self.conn.execute(f"SELECT COUNT(*) FROM v_basket_lines{where}", params).fetchone()[0])
+        sql = ("SELECT COUNT(*) FROM transactions t "
+               f"JOIN basket_items bi ON bi.transaction_id = t.transaction_id{where}")
+        return int(self.conn.execute(sql, params).fetchone()[0])
 
     def get_basket(self, transaction_id: int) -> pd.DataFrame:
         df = self._df("SELECT * FROM v_basket_lines WHERE transaction_id = ?", (int(transaction_id),))
