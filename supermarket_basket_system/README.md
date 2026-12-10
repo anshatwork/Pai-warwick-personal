@@ -35,10 +35,10 @@ The one-shot commands call the same methods as the menu, so they can be scripted
 |---|---|
 | Load / refresh | `python main.py import` (**wipes all edits**) |
 | View and filter | `python main.py records --member 1000 --month 7 --year 2015 --limit 0 --save` |
-| SQL | `python main.py sql "SELECT item_name FROM items LIMIT 5"` (SELECT only) |
-| Statistics | `python main.py summary`, `python main.py report top-items -k 5` |
+| SQL | `python main.py sql "SELECT item_name FROM items LIMIT 5"` (SELECT only); `explain "SELECT ..."` shows the query plan |
+| Statistics | `python main.py summary`, `python main.py report top-items -k 5`, `python main.py member 1808` |
 | Algorithms | `also-bought "whole milk"`, `recommend bread butter`, `pairs -k 5`, `itemsets --max-size 3`, `check-pair A B`, `related ITEM`, `hubs`, `clusters --min-weight 50` |
-| CRUD | `add MEMBER DATE ITEM`, `set-quantity TX ITEM N`, `rename OLD NEW`, `move TX DATE`, `remove-item TX ITEM`, `delete-basket TX --yes`, `basket TX` |
+| CRUD (dates are `YYYY-MM-DD`) | `add MEMBER DATE ITEM`, `set-quantity TX ITEM N`, `rename OLD NEW`, `move TX DATE`, `remove-item TX ITEM`, `delete-basket TX --yes`, `basket TX` |
 | Charts and export | `python main.py charts --focus "whole milk"`, `python main.py export excel` |
 
 Exit codes: 0 success, 1 a handled error (unknown item, conflict, empty database), 2 a bad argument.

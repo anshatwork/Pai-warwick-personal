@@ -8,6 +8,13 @@
 --   * Dates are stored as ISO-8601 text ('YYYY-MM-DD') so string order equals
 --     date order and SQLite's date functions work on them [R7].
 
+-- members has one column because the dataset records nothing about a member
+-- except their number. Facts such as first visit or number of baskets can be
+-- derived from transactions, so storing them here would duplicate data that
+-- could go out of step after an edit (a 3NF violation). They are computed on
+-- demand by the v_member_profile view below. The table still earns its place:
+-- it is the target of the transactions foreign key, and the natural home for
+-- member attributes if the supermarket ever supplies them.
 CREATE TABLE IF NOT EXISTS members (
     member_id      INTEGER PRIMARY KEY CHECK (member_id > 0)
 );
@@ -63,6 +70,20 @@ WHEN NOT EXISTS (SELECT 1 FROM transactions WHERE member_id = OLD.member_id)
 BEGIN
     DELETE FROM members WHERE member_id = OLD.member_id;
 END;
+
+-- Derived member facts (see the note on the members table).
+CREATE VIEW IF NOT EXISTS v_member_profile AS
+SELECT  m.member_id,
+        COUNT(DISTINCT t.transaction_id)  AS baskets,
+        MIN(t.purchase_date)              AS first_visit,
+        MAX(t.purchase_date)              AS last_visit,
+        COUNT(bi.item_id)                 AS basket_lines,
+        COALESCE(SUM(bi.quantity), 0)     AS units,
+        COUNT(DISTINCT bi.item_id)        AS distinct_items
+FROM members m
+LEFT JOIN transactions t  ON t.member_id       = m.member_id
+LEFT JOIN basket_items bi ON bi.transaction_id = t.transaction_id
+GROUP BY m.member_id;
 
 -- Convenience view: one row per item in a basket, with the basket size.
 -- Uses a window function (SQLite >= 3.25) [R7].

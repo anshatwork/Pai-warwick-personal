@@ -164,6 +164,21 @@ class BasketRepository:
             baskets.setdefault(tx, set()).add(name)
         return baskets
 
+    def member_profile(self, member_id: int) -> pd.DataFrame:
+        """One member's derived facts from v_member_profile, plus their most
+        bought items. Raises RecordNotFoundError for an unknown member."""
+        profile = self._df("SELECT * FROM v_member_profile WHERE member_id = ?", (int(member_id),))
+        if profile.empty:
+            raise RecordNotFoundError(f"No member {member_id}")
+        favourites = self._df(
+            """SELECT i.item_name FROM basket_items bi
+               JOIN transactions t ON t.transaction_id = bi.transaction_id
+               JOIN items i ON i.item_id = bi.item_id
+               WHERE t.member_id = ?
+               GROUP BY i.item_id ORDER BY COUNT(*) DESC, i.item_name LIMIT 3""", (int(member_id),))
+        profile["top_items"] = ", ".join(favourites["item_name"])
+        return profile
+
     def item_names(self) -> list[str]:
         return [r[0] for r in self.conn.execute("SELECT item_name FROM items ORDER BY item_name")]
 

@@ -160,3 +160,14 @@ def test_explain_only_accepts_one_select(app):
     for bad in ("DELETE FROM items", "SELECT 1; DROP TABLE items", "SELECT * FROM nowhere"):
         with pytest.raises(ValueError):
             app.repo.explain(bad)
+
+
+def test_member_profile_is_derived_not_stored(app):
+    p = app.repo.member_profile(1).iloc[0]
+    assert (p.baskets, p.first_visit, p.last_visit, p.basket_lines, p.units, p.distinct_items) == \
+           (2, "2015-01-01", "2015-01-02", 6, 6, 4)
+    assert p.top_items == "bread, butter, jam"                    # 2, 2, then 1 basket; ties by name
+    app.repo.add_basket_item(1, "2015-03-03", "tea")               # an edit is reflected at once
+    assert app.repo.member_profile(1).iloc[0].last_visit == "2015-03-03"
+    with pytest.raises(RecordNotFoundError):
+        app.repo.member_profile(404)

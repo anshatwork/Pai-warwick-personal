@@ -232,3 +232,11 @@ def test_charts_and_exports(run):
     assert saved_path(out).suffix == ".xlsx"
     _, out, _ = run("export", "csv")
     assert out.count("saved ") >= 9
+
+
+def test_explain_and_member_commands(run):
+    code, out, _ = run("explain", "SELECT * FROM transactions WHERE purchase_date >= '2015-01-02'")
+    assert code == 0 and "idx_transactions_date" in out
+    code, out, _ = run("member", "1")
+    assert code == 0 and "2015-01-02" in out and "bread, butter, jam" in out
+    assert run("member", "404")[0] == 1
