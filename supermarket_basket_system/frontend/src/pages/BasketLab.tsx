@@ -15,6 +15,7 @@ const fmt = new Intl.NumberFormat("en-GB");
 const pct = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 0 });
 const x2 = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 const pct1 = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 1 });
+const signed = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1, signDisplay: "always" });
 
 /** Whole percentages, except below 10% where one decimal keeps 0.1% from showing as 0%. */
 function share(v: number) {
@@ -97,7 +98,7 @@ function ItemLab({ item }: { item: string }) {
         <Basket3D items={[item, ...companions.slice(0, 6)]} fillKey={`${item}-${companions.length}`} size={360} />
         <p className="lab-caption muted">
           {companions.length
-            ? `${item} with the ${Math.min(companions.length, 6)} items most often in the same basket`
+            ? `${item} with the ${Math.min(companions.length, 6)} items bought with it most above chance`
             : also.status === "loading"
               ? "Filling the basket…"
               : `Nothing is bought with ${item} often enough to show.`}
@@ -107,7 +108,8 @@ function ItemLab({ item }: { item: string }) {
       <section className="panel lab-also">
         <h2 className="panel-title">Also in the basket</h2>
         <p className="panel-note muted">
-          Of the baskets with {item}, the share that also had each item. Lift above 1 means more often than chance.
+          Ranked by shared baskets above chance: how many more baskets held both items than if they were bought
+          independently. Ranking by raw count would just list the most popular items.
         </p>
         <Loaded state={also} what="also-bought items">
           {(rows) =>
@@ -120,9 +122,9 @@ function ItemLab({ item }: { item: string }) {
                       <span aria-hidden="true">{itemIcon(r.item)}</span> {r.item}
                     </>
                   ),
-                  value: r.confidence,
-                  display: pct.format(r.confidence),
-                  note: `${fmt.format(r.co_baskets)} shared baskets, lift ${x2.format(r.lift)}`,
+                  value: Math.max(r.excess, 0),
+                  display: `${signed.format(r.excess)} baskets`,
+                  note: `${fmt.format(r.co_baskets)} shared, ${pct.format(r.confidence)} of ${item} baskets, lift ${x2.format(r.lift)}`,
                 }))}
                 onSelect={(next) => navigate("lab", { item: next })}
               />
@@ -159,7 +161,8 @@ function PairCheck({ item }: { item: string }) {
                   <strong className="num">{share(p.confidence_b_to_a)}</strong> of baskets with {p.item_b} also have {p.item_a}.
                 </p>
                 <p className="muted">
-                  {fmt.format(p.co_baskets)} shared {p.co_baskets === 1 ? "basket" : "baskets"}, lift {x2.format(p.lift)}. A pair counts as
+                  {fmt.format(p.co_baskets)} shared {p.co_baskets === 1 ? "basket" : "baskets"} where chance predicts{" "}
+                  {x2.format(p.expected_co_baskets)}, lift {x2.format(p.lift)}. A pair counts as
                   often bought together when it shares at least {MIN_SHARED} baskets and its lift is above 1.
                 </p>
               </div>
@@ -187,7 +190,10 @@ function BasketBuilder({ start }: { start: string }) {
   return (
     <section className="panel lab-builder">
       <h2 className="panel-title">Build a basket</h2>
-      <p className="panel-note muted">Add items and the suggestions change to fit the whole basket.</p>
+      <p className="panel-note muted">
+        Add items and the suggestions change to fit the whole basket. Suggestions are the items bought with this basket
+        most above chance.
+      </p>
       <ul className="chips" aria-label="Your basket">
         {basket.map((b) => (
           <li key={b}>
@@ -213,7 +219,7 @@ function BasketBuilder({ start }: { start: string }) {
                   <span className="recs-text">
                     <span className="recs-name">{r.item}</span>
                     <span className="recs-lift muted num" title={`${fmt.format(r.co_baskets)} shared baskets`}>
-                      lift {x2.format(r.lift)}
+                      {signed.format(r.excess)} vs chance · lift {x2.format(r.lift)}
                     </span>
                   </span>
                   <button type="button" className="btn btn-small btn-add" onClick={() => setBasket([...basket, r.item])}>

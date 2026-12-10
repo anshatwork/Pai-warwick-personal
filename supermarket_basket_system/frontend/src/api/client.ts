@@ -11,6 +11,7 @@ import type {
   MemberActivity,
   Itemset,
   PairCheck,
+  PairRanking,
   Period,
   PeriodCount,
   RecordPage,
@@ -92,7 +93,8 @@ export const api = {
   related: (item: string, depth = 2, minWeight = 2) =>
     get<RelatedItem[]>(`/items/${enc(item)}/related`, { depth, min_weight: minWeight }),
   recommendations: (items: string[], k = 10) => get<Recommendation[]>("/recommendations", { items, k }),
-  topPairs: (k = 10, minBaskets = 1) => get<ItemPair[]>("/pairs/top", { k, min_baskets: minBaskets }),
+  topPairs: (k = 10, minBaskets = 1, by: PairRanking = "count") =>
+    get<ItemPair[]>("/pairs/top", { k, min_baskets: minBaskets, by }),
   /** `minBaskets` is the fewest shared baskets that can count as "often"; the API defaults to 3. */
   pairCheck: (a: string, b: string, minBaskets = 3) => get<PairCheck>("/pairs/check", { a, b, min_baskets: minBaskets }),
   itemsets: (minSupport = 3, maxSize = 3, top = 10) =>
