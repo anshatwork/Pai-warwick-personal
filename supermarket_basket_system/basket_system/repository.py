@@ -180,17 +180,39 @@ class BasketRepository:
             (f"%{escaped}%", f"{escaped}%", int(limit)))
         return [r[0] for r in rows]
 
+    @staticmethod
+    def _single_select(sql: str) -> str:
+        stripped = sql.strip().rstrip(";")
+        if ";" in stripped:
+            raise ValueError("Only a single statement is allowed")
+        if not stripped.lower().startswith(("select", "with")):
+            raise ValueError("Only SELECT / WITH queries are allowed here")
+        return stripped
+
+    def explain(self, sql: str, params: tuple | list = ()) -> pd.DataFrame:
+        """SQLite's plan for a SELECT, without running it: one row per step,
+        e.g. 'SEARCH t USING INDEX idx_transactions_date (purchase_date>?)'
+        (index used) or 'SCAN bi' (every row read) [R7]."""
+        stripped = self._single_select(sql)
+        try:
+            rows = self.conn.execute("EXPLAIN QUERY PLAN " + stripped, list(params)).fetchall()
+        except sqlite3.Error as exc:
+            raise ValueError(f"Query failed: {exc}") from exc
+        return pd.DataFrame([(r[0], r[1], r[3]) for r in rows], columns=["id", "parent", "detail"])
+
+    def filter_plan(self, **filters) -> pd.DataFrame:
+        """The plan filter_lines would use for these filters (for the report)."""
+        where, params = self._where(**filters)
+        return self.explain("SELECT * FROM transactions t "
+                            "JOIN basket_items bi ON bi.transaction_id = t.transaction_id" + where, params)
+
     def run_select(self, sql: str, params: tuple = ()) -> pd.DataFrame:
         """Run a user-supplied *read-only* query.
 
         ``PRAGMA query_only`` makes SQLite itself reject any write, which is a
         stronger guard than checking the text of the query [R7].
         """
-        stripped = sql.strip().rstrip(";")
-        if ";" in stripped:
-            raise ValueError("Only a single statement is allowed")
-        if not stripped.lower().startswith(("select", "with")):
-            raise ValueError("Only SELECT / WITH queries are allowed here")
+        stripped = self._single_select(sql)
         self.conn.execute("PRAGMA query_only = ON")
         try:
             return self._df(stripped, params)

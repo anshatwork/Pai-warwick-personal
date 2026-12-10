@@ -145,3 +145,18 @@ def test_filters_match_the_view(app, filters):
     assert got.to_dict("records") == _view_lines(app, **oracle).to_dict("records")
     assert app.repo.count_lines(**filters) == len(got)
 
+
+@pytest.mark.parametrize("filters, index", [
+    ({"member_id": 1}, "sqlite_autoindex_transactions_1"), ({"start": "2015-01-02"}, "idx_transactions_date"),
+    ({"year": 2015}, "idx_transactions_date"), ({"month": 2}, "idx_transactions_month"),
+    ({"item": "butter"}, "idx_basket_items_item")])
+def test_each_filter_uses_its_index(app, filters, index):
+    plan = app.repo.filter_plan(**filters)
+    assert any(index in step for step in plan["detail"]), plan
+
+
+def test_explain_only_accepts_one_select(app):
+    assert "SCAN" in " ".join(app.repo.explain("SELECT * FROM items")["detail"])
+    for bad in ("DELETE FROM items", "SELECT 1; DROP TABLE items", "SELECT * FROM nowhere"):
+        with pytest.raises(ValueError):
+            app.repo.explain(bad)

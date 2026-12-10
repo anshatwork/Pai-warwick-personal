@@ -86,6 +86,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("sql", "run a read-only SELECT query", table=True)
     p.add_argument("query")
+    p = command("explain", "show SQLite's query plan for a SELECT (which indexes it uses)", table=True)
+    p.add_argument("query")
 
     p = command("report", "an analytics report", table=True)
     p.add_argument("name", choices=["top-items", "least-items", "members", "monthly", "daily",
@@ -173,6 +175,7 @@ def _table(app: BasketApplication, args: argparse.Namespace) -> pd.DataFrame | N
             member_id=args.member, item=args.item, start=args.start, end=args.end, month=args.month,
             year=args.year, min_size=args.min_size, max_size=args.max_size, limit=args.limit or None),
         "sql": lambda: repo.run_select(args.query),
+        "explain": lambda: repo.explain(args.query),
         "report": lambda: reports[args.name](),
         "also-bought": lambda: alg.also_bought(_known(app, args.item)[0], k),
         "recommend": lambda: alg.recommend(_known(app, *args.items), k),
