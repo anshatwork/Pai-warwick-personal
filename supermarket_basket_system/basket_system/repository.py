@@ -309,15 +309,14 @@ class BasketRepository:
                                     (int(transaction_id), self._item_id(item)))
             if cur.rowcount == 0:
                 raise RecordNotFoundError("That item is not in that basket")
-            # A basket with no items is meaningless: remove it too.
-            self.conn.execute(
-                "DELETE FROM transactions WHERE transaction_id = ? AND NOT EXISTS "
-                "(SELECT 1 FROM basket_items WHERE transaction_id = ?)",
-                (int(transaction_id), int(transaction_id)))
+            # An emptied basket, and a member left with no baskets, are removed by
+            # the triggers in sql/schema.sql.
         self.logger.action(f"DELETE item='{item}' from tx={transaction_id}")
 
     def delete_basket(self, transaction_id: int) -> None:
-        with self.conn:  # basket_items rows go too, via ON DELETE CASCADE [R8]
+        # basket_items rows go via ON DELETE CASCADE [R8]; a member left with no
+        # baskets goes via the trg_drop_member_without_baskets trigger.
+        with self.conn:
             cur = self.conn.execute("DELETE FROM transactions WHERE transaction_id = ?",
                                     (int(transaction_id),))
         if cur.rowcount == 0:

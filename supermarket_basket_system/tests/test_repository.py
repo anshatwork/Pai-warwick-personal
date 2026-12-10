@@ -101,3 +101,17 @@ def test_member_numbers_must_be_positive(app):
     import sqlite3
     with pytest.raises(sqlite3.IntegrityError):              # the table enforces it too
         app.db.connection.execute("INSERT INTO members(member_id) VALUES (-1)")
+
+
+def test_deletes_leave_no_empty_baskets_or_orphan_members(app):
+    members = app.repo.counts()["unique_members"]                 # 3
+    tx = app.repo.add_basket_item(9, "2015-03-01", "eggs")         # new member 9
+    assert app.repo.counts()["unique_members"] == members + 1
+    app.repo.delete_basket_item(tx, "eggs")                        # last item -> basket -> member
+    assert app.repo.counts()["unique_members"] == members
+    assert app.repo.find_transaction_id(9, "2015-03-01") is None
+    # Member 1 has two baskets: deleting one keeps the member, deleting both removes it.
+    app.repo.delete_basket(app.repo.find_transaction_id(1, "2015-01-01"))
+    assert app.repo.counts()["unique_members"] == members
+    app.repo.delete_basket(app.repo.find_transaction_id(1, "2015-01-02"))
+    assert app.repo.counts()["unique_members"] == members - 1

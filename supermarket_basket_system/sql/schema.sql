@@ -40,6 +40,27 @@ CREATE TABLE IF NOT EXISTS basket_items (
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(purchase_date);
 CREATE INDEX IF NOT EXISTS idx_basket_items_item ON basket_items(item_id);
 
+-- Clean-up rules kept in the database, so they hold for every delete path
+-- (CLI, API or a future tool), not only for code that remembers them [R7]:
+--   * a basket whose last item is deleted is deleted too;
+--   * a member whose last basket is deleted is deleted too, so the
+--     unique_members count only includes members with at least one basket.
+-- An AFTER DELETE trigger whose DELETE matches no row does nothing, so the
+-- cascade from transactions to basket_items cannot loop.
+CREATE TRIGGER IF NOT EXISTS trg_drop_empty_basket
+AFTER DELETE ON basket_items
+WHEN NOT EXISTS (SELECT 1 FROM basket_items WHERE transaction_id = OLD.transaction_id)
+BEGIN
+    DELETE FROM transactions WHERE transaction_id = OLD.transaction_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_drop_member_without_baskets
+AFTER DELETE ON transactions
+WHEN NOT EXISTS (SELECT 1 FROM transactions WHERE member_id = OLD.member_id)
+BEGIN
+    DELETE FROM members WHERE member_id = OLD.member_id;
+END;
+
 -- Convenience view: one row per item in a basket, with the basket size.
 -- Uses a window function (SQLite >= 3.25) [R7].
 CREATE VIEW IF NOT EXISTS v_basket_lines AS
