@@ -54,6 +54,7 @@ The code cites these as `[R#]` in comments and docstrings. They are Harvard-like
 - **[R24]** Agrawal, R., Imieliński, T. and Swami, A. (1993) 'Mining association rules between sets of items in large databases', *Proceedings of the 1993 ACM SIGMOD International Conference on Management of Data*, pp. 207–216. doi:10.1145/170036.170072
 - **[R25]** Agrawal, R. and Srikant, R. (1994) 'Fast algorithms for mining association rules', *Proceedings of the 20th VLDB Conference*, pp. 487–499. https://www.vldb.org/conf/1994/P487.PDF
 - **[R26]** Tan, P.-N., Steinbach, M., Karpatne, A. and Kumar, V. (2019) *Introduction to Data Mining*. 2nd edn. Pearson. Chapter 5: Association Analysis. Book site: https://www-users.cse.umn.edu/~kumar001/dmbook/index.php
+- **[R36]** Piatetsky-Shapiro, G. (1991) 'Discovery, analysis, and presentation of strong rules', in Piatetsky-Shapiro, G. and Frawley, W.J. (eds) *Knowledge Discovery in Databases*. Menlo Park, CA: AAAI Press / MIT Press, pp. 229–248. (Source of the leverage measure, support(A,B) − support(A)·support(B); "excess" in the code is leverage × N.)
 
 ## Statement on AI assistance
 An AI assistant (Claude, Anthropic) generated this starter code and documentation as a scaffold. Before you submit:

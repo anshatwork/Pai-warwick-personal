@@ -91,3 +91,46 @@ def test_apriori():
     assert levels[1][("bread",)] == 3
     assert levels[2] == {("bread", "butter"): 3}
     assert 3 not in levels        # no triple appears in 2+ baskets
+
+
+# A popular pair that is below chance (p + a) next to a rare pair that is far
+# above it (x + y). N = 14 baskets; p is in 10, a in 5, x and y in 2.
+POPULARITY_TRAP = [{"p"}] * 7 + [{"p", "a"}] * 3 + [{"a"}] * 2 + [{"x", "y"}] * 2
+
+
+def test_expected_and_excess(graph):
+    # bread and butter are each in 3 of 4 baskets: 3 * 3 / 4 = 2.25 expected, 3 seen.
+    assert graph.expected("bread", "butter") == pytest.approx(2.25)
+    assert graph.excess("bread", "butter") == pytest.approx(0.75)
+    assert graph.excess("bread", "milk") == pytest.approx(1 - 3 * 2 / 4)   # below chance
+    assert graph.excess("bread", "nothing") == 0
+
+
+def test_count_ranks_popularity_but_excess_ranks_association():
+    g = ItemCooccurrenceGraph.from_baskets(POPULARITY_TRAP)
+    assert g.lift("a", "p") < 1                      # most shared baskets, yet below chance
+    assert g.top_pairs(1, by="count") == [(("a", "p"), 3)]
+    (pair, score), = g.top_pairs(1, by="excess")
+    assert pair == ("x", "y") and score == pytest.approx(2 - 2 * 2 / 14)
+
+
+def test_rankings_are_validated(graph):
+    with pytest.raises(ValueError):
+        graph.top_neighbours("bread", by="popularity")
+    with pytest.raises(ValueError):
+        graph.top_pairs(by="confidence")             # directional, so not a pair ranking
+
+
+def test_min_weight_keeps_rare_pairs_out_of_lift_rankings(graph):
+    # butter (3 baskets) and jam (1 basket) tie on lift 4/3; min_weight=2 drops the one-basket jam.
+    assert graph.top_neighbours("bread", 1, by="lift")[0][0] == "butter"   # tie on lift 4/3, alphabetical
+    assert [n for n, _ in graph.top_neighbours("bread", 5, by="lift", min_weight=2)] == ["butter"]
+
+
+def test_recommend_by_excess_prefers_items_above_chance():
+    g = ItemCooccurrenceGraph.from_baskets(POPULARITY_TRAP + [{"p", "x"}])
+    assert g.recommend(["x"], k=1, by="count")[0].item == "y"
+    by_excess = g.recommend(["a"], k=2, by="excess")
+    assert by_excess[0].item == "p" and by_excess[0].excess < 0   # only partner, still reported honestly
+    # Popularity trap: with confidence, a's best suggestion is p (3 of a's 5 baskets) though it is below chance.
+    assert g.recommend(["a"], k=1)[0].item == "p"
