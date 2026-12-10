@@ -37,7 +37,7 @@ The one-shot commands call the same methods as the menu, so they can be scripted
 | View and filter | `python main.py records --member 1000 --month 7 --year 2015 --limit 0 --save` |
 | SQL | `python main.py sql "SELECT item_name FROM items LIMIT 5"` (SELECT only) |
 | Statistics | `python main.py summary`, `python main.py report top-items -k 5` |
-| Algorithms | `also-bought "whole milk"`, `recommend bread butter`, `pairs -k 5`, `itemsets --max-size 3`, `check-pair A B`, `related ITEM`, `hubs`, `clusters --min-weight 50` |
+| Algorithms | `also-bought "whole milk"`, `recommend bread butter`, `pairs -k 5 [--by excess]`, `associations`, `itemsets --max-size 3`, `check-pair A B`, `related ITEM`, `hubs`, `clusters --min-weight 50` |
 | CRUD | `add MEMBER DATE ITEM`, `set-quantity TX ITEM N`, `rename OLD NEW`, `move TX DATE`, `remove-item TX ITEM`, `delete-basket TX --yes`, `basket TX` |
 | Charts and export | `python main.py charts --focus "whole milk"`, `python main.py export excel` |
 
@@ -59,6 +59,8 @@ uvicorn api.main:app --reload     # interactive docs at http://127.0.0.1:8000/do
 | Analytics | `GET /summary`, `/items`, `/items/search`, `/items/repeat-rate`, `/members/top`, `/activity`, `/basket-sizes` |
 | Records | `GET /records` (filters and paging), `GET /baskets/{id}` |
 | Algorithms | `GET /items/{item}/also-bought`, `/items/{item}/related`, `/recommendations`, `/pairs/top`, `/pairs/check`, `/itemsets`, `/graph/hubs`, `/graph/clusters` |
+
+"Also bought" and recommendations are ranked by **excess**, the shared baskets above what chance predicts (`?by=count|confidence|lift|excess` to change it). `/pairs/top` stays ranked by count (the most common bundles) unless `?by=excess` or `?by=lift` is given.
 | Evidence | `GET /benchmarks` (timings with Big-O, and a graph-vs-SQL agreement check) |
 | Edits | `POST /baskets/items`, `PATCH`/`DELETE /baskets/{id}`, `PATCH`/`DELETE /baskets/{id}/items/{item}`, `PATCH /items/{item}` |
 | Admin | `POST /import?confirm=true` (**wipes all edits**) |
