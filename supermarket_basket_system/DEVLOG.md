@@ -62,3 +62,17 @@ the exact day they happened. Review and correct anything that does not match wha
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.
 - The cache timings above come from `data/sample_groceries.csv`, which is synthetic. The real dataset (`data/Supermarket_dataset_PAI.csv`)
   has been profiled and timed, but its results are not written up yet.
+
+## SQL and CRUD fixes (2026-12-10, branch `fix/sql-crud-and-indexes`)
+- **CRUD read '01-02-2015' as 2 January.** `pd.to_datetime` is month-first, the CSV is day-first. CRUD now accepts only
+  `YYYY-MM-DD` (the CLI and API already sent that) and rejects anything else instead of guessing.
+- **Member numbers <= 0 were accepted by `add_basket_item`** though the cleaner drops them. Refused in the repository and by
+  a CHECK constraint.
+- **Deleting a member's only basket left the member behind**, so `unique_members` grew after a delete. Two AFTER DELETE
+  triggers now remove an emptied basket and a member with no baskets.
+- **No filter used an index.** `EXPLAIN QUERY PLAN` showed `SCAN bi` (all 38,006 lines) for every filter, because the view's
+  window function runs before the WHERE and month/year wrapped the column in `strftime()`. Filters now query the tables
+  directly; month has an expression index. Plans and timings are in `evidence/query_plans.md`
+  (`scripts/query_plans.py`); e.g. member 17.4 ms -> 0.1 ms on the module dataset. Basket-size-only filters still scan.
+- **`members` has one column on purpose**: the dataset has no member attributes and derived ones would break 3NF, so
+  `v_member_profile` computes them.
