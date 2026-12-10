@@ -9,7 +9,7 @@
 --     date order and SQLite's date functions work on them [R7].
 
 CREATE TABLE IF NOT EXISTS members (
-    member_id      INTEGER PRIMARY KEY
+    member_id      INTEGER PRIMARY KEY CHECK (member_id > 0)
 );
 
 CREATE TABLE IF NOT EXISTS items (

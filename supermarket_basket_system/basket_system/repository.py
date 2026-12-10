@@ -11,7 +11,7 @@ DataFrames (``pd.read_sql_query``) so they can be shown, charted or exported.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -93,6 +93,28 @@ class BasketRepository:
         if df.empty:
             raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
         return df
+
+    @staticmethod
+    def normalise_date(value: date | str) -> str:
+        """The stored form, 'YYYY-MM-DD'. Only ISO dates are accepted: a string
+        like '01-02-2015' is rejected rather than guessed, because the CSV is
+        day-first but a general parser reads it month-first (2015-01-02)."""
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        try:
+            return date.fromisoformat(str(value).strip()).isoformat()
+        except ValueError:
+            raise ValueError(f"Dates must be YYYY-MM-DD, got '{value}'") from None
+
+    @staticmethod
+    def _member(member_id: int) -> int:
+        """Member numbers are positive whole numbers, as the cleaner requires."""
+        value = int(member_id)
+        if value < 1:
+            raise ValueError(f"Member number must be a positive whole number, got {member_id}")
+        return value
 
     def find_transaction_id(self, member_id: int, purchase_date: str) -> int | None:
         row = self.conn.execute(
@@ -228,7 +250,8 @@ class BasketRepository:
         """
         if quantity < 1:
             raise ValueError("Quantity must be at least 1")
-        purchase_date = str(pd.to_datetime(purchase_date).date())
+        member_id = self._member(member_id)
+        purchase_date = self.normalise_date(purchase_date)
         with self.conn:
             self.conn.execute("INSERT OR IGNORE INTO members(member_id) VALUES (?)", (int(member_id),))
             self.conn.execute(
@@ -268,7 +291,7 @@ class BasketRepository:
         self.logger.action(f"RENAME item '{old_name}' -> '{new_name}'")
 
     def move_basket_date(self, transaction_id: int, new_date: str) -> None:
-        new_date = str(pd.to_datetime(new_date).date())
+        new_date = self.normalise_date(new_date)
         try:
             with self.conn:
                 cur = self.conn.execute("UPDATE transactions SET purchase_date = ? WHERE transaction_id = ?",

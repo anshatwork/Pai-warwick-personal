@@ -80,3 +80,24 @@ def test_sql_pairs_are_named_alphabetically_like_the_graph(app):
     app.algorithms.invalidate()
     graph = {(a, b): w for a, b, w in app.algorithms.graph.edges()}
     assert graph == {(r.item_a, r.item_b): r.baskets for r in rows.itertuples()}
+
+
+def test_crud_rejects_ambiguous_dates_instead_of_guessing(app):
+    # '01-02-2015' is 1 Feb in the CSV's day-first format, but pandas would read it as 2 Jan.
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        app.repo.add_basket_item(1, "01-02-2015", "jam")
+    tx = app.repo.find_transaction_id(1, "2015-01-01")
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        app.repo.move_basket_date(tx, "03/04/2015")
+    from datetime import date
+    tx = app.repo.add_basket_item(1, date(2015, 2, 1), "jam")      # date objects are fine
+    assert app.repo.get_basket(tx)["purchase_date"].iloc[0] == "2015-02-01"
+
+
+def test_member_numbers_must_be_positive(app):
+    for bad in (0, -5):
+        with pytest.raises(ValueError, match="positive"):
+            app.repo.add_basket_item(bad, "2015-01-01", "jam")
+    import sqlite3
+    with pytest.raises(sqlite3.IntegrityError):              # the table enforces it too
+        app.db.connection.execute("INSERT INTO members(member_id) VALUES (-1)")
