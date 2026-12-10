@@ -56,6 +56,17 @@ the exact day they happened. Review and correct anything that does not match wha
 - **A menu test passed with the bug it was meant to catch.** Deleting the line that rebuilds the graph after a CRUD edit did not
   fail the "add item" test, because the test never built the graph before the edit, so there was nothing stale. Found by removing
   lines on purpose to see whether tests fail; the test now queries the graph first.
+- **Graph and algorithm claims that did not hold** (found in a review on 2026-12-10, fixed on branch `fix/graph-algorithm-claims`):
+  - BFS sorted every neighbour list while searching, so it was O(V + E log D), not the O(V + E) documented. Now only the
+    results are sorted, after the search.
+  - The docstring called the graph sparse; on the module dataset it has 6,260 of 13,861 possible pairs (density 0.45), and a
+    2-hop BFS from whole milk reached 159 of 166 items. Related items now follow only above-chance pairs with 10+ shared
+    baskets (17 items from whole milk).
+  - "Apriori" skipped the join/prune candidate generation. Replaced with the paper's version; it matches brute force on the
+    real data (2,880 pairs, 1,299 triples at support 3) but is slower there (0.053 s vs 0.035 s, best of 5).
+  - add_basket/remove_basket were only used by tests; CLI edits rebuilt the whole graph. They now update it in place.
+    The API still clears its cache, because its graph is shared between threads.
+  - Multi-item recommendations averaged pairwise scores. An inverted index (item -> baskets) now gives exact answers.
 
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
