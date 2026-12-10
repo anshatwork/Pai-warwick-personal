@@ -144,3 +144,10 @@ def test_network_chart_draws_associations_not_popularity():
     by_excess = VisualisationService.select_edges(g)          # default
     assert [e[:2] for e in by_excess] == [("x", "y")]          # a+p is below chance, so not drawn
     assert VisualisationService.select_edges(g, focus_item="p") == []
+
+
+def test_ring_order_keeps_linked_items_together():
+    from basket_system.visualisation import VisualisationService
+    edges = [("a", "z", 1.0), ("b", "y", 1.0), ("a", "m", 1.0)]
+    order = VisualisationService.ring_order(["a", "b", "m", "y", "z"], edges)
+    assert order == ["a", "m", "z", "b", "y"]           # a's links next to it, then the b-y pair

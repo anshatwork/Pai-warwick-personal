@@ -129,5 +129,32 @@ class VisualisationService:
             if nx.is_connected(g):
                 layout = nx.spring_layout(g, seed=42, weight="weight", k=2 / math.sqrt(len(nodes)))
                 return {k: (float(v[0]), float(v[1])) for k, v in layout.items()}
-        step = 2 * math.pi / len(nodes)
-        return {n: (math.cos(i * step), math.sin(i * step)) for i, n in enumerate(nodes)}
+        order = VisualisationService.ring_order(nodes, edges)
+        step = 2 * math.pi / len(order)
+        return {n: (math.cos(i * step), math.sin(i * step)) for i, n in enumerate(order)}
+
+    @staticmethod
+    def ring_order(nodes: list[str], edges: list[tuple[str, str, float]]) -> list[str]:
+        """Nodes in depth-first order over the drawn edges, so linked items sit
+        next to each other on the ring and lines cross less. Components are
+        visited largest first. O(V + E) plus sorting each neighbour list."""
+        adj: dict[str, list[str]] = {n: [] for n in nodes}
+        for a, b, _ in edges:
+            adj[a].append(b)
+            adj[b].append(a)
+        start_order = sorted(nodes, key=lambda n: (-len(adj[n]), n))
+        seen: set[str] = set()
+        order: list[str] = []
+        for root in start_order:
+            if root in seen:
+                continue
+            stack = [root]
+            seen.add(root)
+            while stack:
+                node = stack.pop()
+                order.append(node)
+                for nbr in sorted(adj[node], reverse=True):  # pops alphabetically
+                    if nbr not in seen:
+                        seen.add(nbr)
+                        stack.append(nbr)
+        return order
