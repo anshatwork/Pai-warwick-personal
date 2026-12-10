@@ -134,3 +134,13 @@ def test_recommend_by_excess_prefers_items_above_chance():
     assert by_excess[0].item == "p" and by_excess[0].excess < 0   # only partner, still reported honestly
     # Popularity trap: with confidence, a's best suggestion is p (3 of a's 5 baskets) though it is below chance.
     assert g.recommend(["a"], k=1)[0].item == "p"
+
+
+def test_network_chart_draws_associations_not_popularity():
+    from basket_system.visualisation import VisualisationService
+    g = ItemCooccurrenceGraph.from_baskets(POPULARITY_TRAP)
+    by_count = VisualisationService.select_edges(g, rank_by="count")
+    assert by_count[0][:2] == ("a", "p")                       # most shared baskets, below chance
+    by_excess = VisualisationService.select_edges(g)          # default
+    assert [e[:2] for e in by_excess] == [("x", "y")]          # a+p is below chance, so not drawn
+    assert VisualisationService.select_edges(g, focus_item="p") == []
