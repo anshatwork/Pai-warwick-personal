@@ -149,7 +149,7 @@ class AlgorithmService:
              lambda: graph.top_neighbours(hub, k) if hub else None),
             ("pair check", "O(1)", lambda: graph.often_bought_together(a, b) if a else None),
             ("related items (BFS)", "O(V + E)", lambda: graph.bfs_related(hub, 2) if hub else None),
-            ("frequent itemsets (Apriori)", "O(N * C(b', size)), b' = frequent items per basket",
+            ("frequent itemsets (Apriori)", "O(N * min(C(b', k), C) * k), C = candidates",
              lambda: apriori_frequent_itemsets(basket_sets, min_support, max_size)),
             ("SQL self-join top pairs", "O(sum m^2) on every run", lambda: self.repo.sql_top_pairs(k)),
         ]

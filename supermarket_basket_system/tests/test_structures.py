@@ -1,6 +1,7 @@
 import pytest
 
 from basket_system.structures import ItemCooccurrenceGraph, TopKHeap, apriori_frequent_itemsets
+from basket_system.structures.frequent_itemsets import generate_candidates
 
 BASKETS = [{"bread", "butter", "milk"}, {"bread", "butter"}, {"bread", "butter", "jam"}, {"milk"}]
 
@@ -112,3 +113,28 @@ def test_density_and_above_chance_traversals(graph):
     assert graph.bfs_related("milk", 2, min_lift=1.0) == []
     assert graph.connected_components(min_lift=1.0) == [["bread", "butter", "jam"], ["milk"]]
     assert ItemCooccurrenceGraph().density == 0.0
+
+
+def test_apriori_gen_joins_on_prefix_and_prunes():
+    # Classic example: ab+ac -> abc (kept: bc is frequent); bc+bd -> bcd (pruned: cd is not).
+    frequent_pairs = [("a", "b"), ("a", "c"), ("b", "c"), ("b", "d")]
+    assert generate_candidates(frequent_pairs, 3) == [("a", "b", "c")]
+    assert generate_candidates([("a",), ("b",), ("c",)], 2) == [("a", "b"), ("a", "c"), ("b", "c")]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_apriori_matches_brute_force(seed):
+    """Every itemset Apriori reports, and no other, appears in >= min_support baskets."""
+    import random
+    from collections import Counter
+    from itertools import combinations
+    rng = random.Random(seed)
+    items = list("abcdefghij")
+    # Mix small baskets with a few large ones so both counting strategies run.
+    baskets = [set(rng.sample(items, rng.randint(1, 4))) for _ in range(120)]
+    baskets += [set(rng.sample(items, 9)) for _ in range(5)]
+    levels = apriori_frequent_itemsets(baskets, min_support_count=4, max_size=4)
+    for size in range(1, 5):
+        brute = Counter(c for b in baskets for c in combinations(sorted(b), size))
+        expected = {s: n for s, n in brute.items() if n >= 4}
+        assert levels.get(size, {}) == expected
