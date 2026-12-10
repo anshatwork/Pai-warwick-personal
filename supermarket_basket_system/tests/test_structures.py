@@ -91,3 +91,16 @@ def test_apriori():
     assert levels[1][("bread",)] == 3
     assert levels[2] == {("bread", "butter"): 3}
     assert 3 not in levels        # no triple appears in 2+ baskets
+
+
+def test_bfs_levels_do_not_depend_on_insertion_order():
+    baskets = [{"a", "b"}, {"b", "c"}, {"a", "d"}, {"d", "c"}, {"c", "e"}]
+    forward = ItemCooccurrenceGraph.from_baskets(baskets)
+    backward = ItemCooccurrenceGraph.from_baskets(reversed(baskets))
+    assert forward.bfs_related("a", 3) == backward.bfs_related("a", 3) == \
+        [("b", 1), ("d", 1), ("c", 2), ("e", 3)]
+
+
+def test_bfs_orders_a_level_by_strength_of_link_to_start():
+    g = ItemCooccurrenceGraph.from_baskets([{"s", "weak"}, {"s", "strong"}, {"s", "strong"}])
+    assert g.bfs_related("s", 1) == [("strong", 1), ("weak", 1)]

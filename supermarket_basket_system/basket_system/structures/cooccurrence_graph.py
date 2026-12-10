@@ -19,7 +19,7 @@ Complexities (V = items, E = edges, b = items in one basket, N = baskets):
   top_neighbours(item, k) ......... O(deg(item) * log k)
   recommend(itemset, k) ........... O(sum of deg(seed) + C log k)
   top_pairs(k) .................... O(E log k)
-  bfs_related ..................... O(V + E)                [R22]
+  bfs_related ..................... O(V + E) search, O(R log R) to order the R results [R22]
   connected_components (DFS) ...... O(V + E)                [R22]
 
 Metrics (Agrawal, Imielinski & Swami, 1993 [R24]; lift: Tan et al., 2019 [R26]):
@@ -190,27 +190,36 @@ class ItemCooccurrenceGraph:
     # ---- traversal algorithms ---------------------------------------------
     def bfs_related(self, start: str, max_depth: int = 2, min_weight: int = 1) -> list[tuple[str, int]]:
         """Breadth-first search from ``start`` following only edges with weight
-        >= min_weight. Returns (item, hops) in visiting order [R22][R27].
+        >= min_weight. Returns (item, hops) for every item reached [R22][R27].
 
         Depth 1 = bought directly with start; depth 2 = bought with something
         that is bought with start (a 'friend of a friend' association).
+
+        Complexity: the traversal visits each reachable node once and scans its
+        adjacency dict once, so it is O(V + E) with V, E = nodes and edges
+        reached. Hop counts are shortest-path lengths, so they do not depend on
+        the order neighbours are scanned in. Only the *output* is then sorted
+        (nearest first; within a level, strongest link to ``start``, then most
+        popular, then by name), which costs O(R log R) for R <= V results.
+        Sorting each neighbour list during the search, as an earlier version
+        did, would make the search itself O(V + E log D), D = largest degree.
         """
         if start not in self._adj:
             return []
-        visited = {start}
-        order: list[tuple[str, int]] = []
-        queue: deque[tuple[str, int]] = deque([(start, 0)])
+        hops = {start: 0}
+        queue: deque[str] = deque([start])
         while queue:
-            node, depth = queue.popleft()          # O(1) with deque
+            node = queue.popleft()                 # O(1) with deque
+            depth = hops[node]
             if depth == max_depth:
                 continue
-            # strongest edges first, so the output is meaningful and deterministic
-            for nbr, w in sorted(self._adj[node].items(), key=lambda kv: (-kv[1], kv[0])):
-                if w >= min_weight and nbr not in visited:
-                    visited.add(nbr)
-                    order.append((nbr, depth + 1))
-                    queue.append((nbr, depth + 1))
-        return order
+            for nbr, w in self._adj[node].items():
+                if w >= min_weight and nbr not in hops:
+                    hops[nbr] = depth + 1
+                    queue.append(nbr)
+        del hops[start]
+        order = sorted(hops, key=lambda n: (hops[n], -self.weight(start, n), -self.item_baskets(n), n))
+        return [(n, hops[n]) for n in order]
 
     def connected_components(self, min_weight: int = 1) -> list[list[str]]:
         """Groups of items linked by strong edges, via iterative depth-first
