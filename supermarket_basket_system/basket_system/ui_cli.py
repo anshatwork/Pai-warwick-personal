@@ -218,7 +218,8 @@ class UserInterface:
                                        cfg.min_pair_support).items():
                 self.out(f"    {k:<24}{v}")
         elif op == "f":
-            self.show(alg.related_items_bfs(self.ask_text("Start item"), 2, cfg.min_pair_support), "bfs")
+            # Above-chance links only: the full graph joins almost every item within two hops.
+            self.show(alg.related_items_bfs(self.ask_text("Start item"), 2, cfg.related_min_weight), "bfs")
         elif op == "g":
             self.show(alg.hub_items(cfg.top_k), "hub_items")
         elif op == "h":

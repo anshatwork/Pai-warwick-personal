@@ -5,12 +5,21 @@ Representation: an adjacency map, ``dict[item, dict[neighbour, weight]]``
 b appeared together in w baskets. Per-node basket counts are stored too, so
 support / confidence / lift can be computed without rescanning data [R24][R25].
 
-Why an adjacency map rather than an adjacency matrix?
-  With ~170 products a matrix would be fine, but real product catalogues have
-  tens of thousands of items and most pairs are never bought together, so the
-  graph is *sparse*. An adjacency map stores only existing edges: O(V + E)
-  memory instead of O(V^2), and still O(1) average edge lookup because Python
-  dicts are hash tables [R23].
+Adjacency map or adjacency matrix?
+  An adjacency map stores only existing edges: O(V + E) memory, O(1) average
+  edge lookup because Python dicts are hash tables [R23], and neighbours of an
+  item listed in O(deg). A matrix needs O(V^2) memory and O(V) to list one
+  item's neighbours, but also has O(1) lookup.
+  The module dataset is *not* sparse: 167 items and 6,260 of the 13,861
+  possible pairs, a density of 0.45 (see ``density``). At that size a 167 x 167
+  matrix (about 28,000 cells) would work equally well, so the map is not chosen
+  for memory here. It is kept because (a) items are looked up by name with no
+  name-to-index table, (b) new items from CRUD edits need no matrix resize, and
+  (c) it scales to real catalogues, where tens of thousands of products make a
+  matrix of 10^8+ cells mostly zeros. The useful structure is also much sparser
+  than the raw graph: only 1,098 pairs share 3+ baskets *and* have lift > 1
+  (density 0.08), which is why bfs_related and connected_components can
+  follow only above-chance edges (``min_lift``).
 
 Complexities (V = items, E = edges, b = items in one basket, N = baskets):
   add_basket / remove_basket ...... O(b^2)       (every pair in the basket)
@@ -105,6 +114,17 @@ class ItemCooccurrenceGraph:
     def edge_count(self) -> int:
         return sum(len(n) for n in self._adj.values()) // 2
 
+    @property
+    def density(self) -> float:
+        """Share of possible pairs that are edges: E / (V(V-1)/2). O(V)."""
+        v = self.node_count
+        return self.edge_count / (v * (v - 1) / 2) if v > 1 else 0.0
+
+    def _keep(self, a: str, b: str, w: int, min_weight: int, min_lift: float | None) -> bool:
+        """Edge filter for the traversals: enough shared baskets and, if
+        min_lift is given, lift above it (min_lift=1.0 = above chance). O(1)."""
+        return w >= min_weight and (min_lift is None or self.lift(a, b) > min_lift)
+
     def __contains__(self, item: str) -> bool:
         return item in self._adj
 
@@ -188,9 +208,13 @@ class ItemCooccurrenceGraph:
         return [Recommendation(c, round(s, 4), co[c], round(best_lift[c], 3)) for c, s in ranked]
 
     # ---- traversal algorithms ---------------------------------------------
-    def bfs_related(self, start: str, max_depth: int = 2, min_weight: int = 1) -> list[tuple[str, int]]:
+    def bfs_related(self, start: str, max_depth: int = 2, min_weight: int = 1,
+                    min_lift: float | None = None) -> list[tuple[str, int]]:
         """Breadth-first search from ``start`` following only edges with weight
-        >= min_weight. Returns (item, hops) for every item reached [R22][R27].
+        >= min_weight (and lift > min_lift if given). Returns (item, hops) for
+        every item reached [R22][R27]. Because the graph is dense, following
+        every edge reaches almost every item in two hops; min_lift=1.0 keeps
+        only pairs bought together more often than chance.
 
         Depth 1 = bought directly with start; depth 2 = bought with something
         that is bought with start (a 'friend of a friend' association).
@@ -214,17 +238,18 @@ class ItemCooccurrenceGraph:
             if depth == max_depth:
                 continue
             for nbr, w in self._adj[node].items():
-                if w >= min_weight and nbr not in hops:
+                if nbr not in hops and self._keep(node, nbr, w, min_weight, min_lift):
                     hops[nbr] = depth + 1
                     queue.append(nbr)
         del hops[start]
         order = sorted(hops, key=lambda n: (hops[n], -self.weight(start, n), -self.item_baskets(n), n))
         return [(n, hops[n]) for n in order]
 
-    def connected_components(self, min_weight: int = 1) -> list[list[str]]:
+    def connected_components(self, min_weight: int = 1, min_lift: float | None = None) -> list[list[str]]:
         """Groups of items linked by strong edges, via iterative depth-first
         search with an explicit stack (avoids Python's recursion limit) [R22].
-        With a high min_weight this finds natural 'product clusters'."""
+        With a high min_weight, or min_lift=1.0, this finds natural 'product
+        clusters'. O(V + E) for the search, plus sorting the output."""
         seen: set[str] = set()
         components: list[list[str]] = []
         for root in sorted(self._adj):
@@ -236,7 +261,7 @@ class ItemCooccurrenceGraph:
                 node = stack.pop()
                 comp.append(node)
                 for nbr, w in self._adj[node].items():
-                    if w >= min_weight and nbr not in seen:
+                    if nbr not in seen and self._keep(node, nbr, w, min_weight, min_lift):
                         seen.add(nbr)
                         stack.append(nbr)
             components.append(sorted(comp))

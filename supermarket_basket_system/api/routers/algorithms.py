@@ -41,12 +41,14 @@ def also_bought(
 def related_items(
     item: str,
     depth: int = Query(2, ge=1, le=4),
-    min_weight: int = Query(2, ge=1),
+    min_weight: int = Query(10, ge=1),
+    above_chance: bool = Query(True, description="follow only pairs with lift > 1"),
     algorithms: AlgorithmService = Depends(get_algorithms),
 ) -> list[dict]:
-    """Breadth-first search over edges with at least `min_weight` shared baskets."""
+    """Breadth-first search over edges with at least `min_weight` shared baskets,
+    and lift > 1 unless above_chance=false. O(V + E)."""
     _known(algorithms, item)
-    return algorithms.related_items_bfs(item, depth, min_weight).to_dict(orient="records")
+    return algorithms.related_items_bfs(item, depth, min_weight, above_chance).to_dict(orient="records")
 
 
 @router.get("/recommendations", response_model=list[Recommendation])
@@ -105,11 +107,12 @@ def hub_items(
 @router.get("/graph/clusters", response_model=list[Cluster])
 def product_clusters(
     min_weight: int = Query(10, ge=1, description="minimum shared baskets for an edge to count"),
+    above_chance: bool = Query(False, description="also require lift > 1"),
     algorithms: AlgorithmService = Depends(get_algorithms),
 ) -> list[Cluster]:
     """Connected groups of items when weak edges are ignored (iterative DFS)."""
     return [Cluster(cluster=i, size=len(c), items=c)
-            for i, c in enumerate(algorithms.clusters(min_weight), start=1)]
+            for i, c in enumerate(algorithms.clusters(min_weight, above_chance), start=1)]
 
 
 @router.get("/benchmarks", response_model=Benchmark)

@@ -109,13 +109,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("item_a")
     p.add_argument("item_b")
     p.add_argument("--min-support", type=_positive)
-    p = command("related", "items reachable from ITEM (BFS)", table=True)
+    p = command("related", "items reachable from ITEM over above-chance links (BFS)", table=True)
     p.add_argument("item")
     p.add_argument("--depth", type=_positive, default=2)
+    p.add_argument("--min-weight", type=_positive, help="fewest shared baskets per link (default related_min_weight)")
+    p.add_argument("--all-edges", action="store_true", help="also follow pairs that are below chance")
     p = command("hubs", "items with the most distinct partners (degree)", table=True)
     p.add_argument("-k", type=_positive)
     p = command("clusters", "groups of connected items (DFS)", table=True)
     p.add_argument("--min-weight", type=_positive, required=True)
+    p.add_argument("--above-chance", action="store_true", help="only join items with lift > 1")
+    command("graph-stats", "size and density of the co-occurrence graph", table=True)
 
     p = command("charts", "save every chart as PNG")
     p.add_argument("--focus", help="centre the network chart on this item")
@@ -179,9 +183,11 @@ def _table(app: BasketApplication, args: argparse.Namespace) -> pd.DataFrame | N
         "pairs": lambda: alg.top_pairs(k, support or cfg.min_pair_support),
         "itemsets": lambda: alg.frequent_itemsets(support or cfg.min_itemset_support,
                                                   args.max_size or cfg.max_itemset_size, k),
-        "related": lambda: alg.related_items_bfs(_known(app, args.item)[0], args.depth, cfg.min_pair_support),
+        "related": lambda: alg.related_items_bfs(_known(app, args.item)[0], args.depth,
+                                                 args.min_weight or cfg.related_min_weight, not args.all_edges),
         "hubs": lambda: alg.hub_items(k),
-        "clusters": lambda: alg.product_clusters(args.min_weight),
+        "clusters": lambda: alg.product_clusters(args.min_weight, args.above_chance),
+        "graph-stats": alg.graph_stats,
         "basket": lambda: repo.get_basket(args.transaction),
     }
     run = tables.get(args.command)

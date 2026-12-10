@@ -104,3 +104,11 @@ def test_bfs_levels_do_not_depend_on_insertion_order():
 def test_bfs_orders_a_level_by_strength_of_link_to_start():
     g = ItemCooccurrenceGraph.from_baskets([{"s", "weak"}, {"s", "strong"}, {"s", "strong"}])
     assert g.bfs_related("s", 1) == [("strong", 1), ("weak", 1)]
+
+
+def test_density_and_above_chance_traversals(graph):
+    assert graph.density == pytest.approx(5 / 6)       # 5 of the 6 possible pairs of 4 items
+    # milk's two links have lift 2/3; above chance it is cut off from everything.
+    assert graph.bfs_related("milk", 2, min_lift=1.0) == []
+    assert graph.connected_components(min_lift=1.0) == [["bread", "butter", "jam"], ["milk"]]
+    assert ItemCooccurrenceGraph().density == 0.0

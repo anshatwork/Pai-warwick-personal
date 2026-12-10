@@ -88,20 +88,34 @@ class AlgorithmService:
                 "confidence_b_to_a": round(g.confidence(b, a), 4), "lift": round(g.lift(a, b), 3),
                 "often_bought_together": g.often_bought_together(a, b, min_baskets)}
 
-    def related_items_bfs(self, item: str, depth: int = 2, min_weight: int = 2) -> pd.DataFrame:
-        return pd.DataFrame(self.graph.bfs_related(self._norm(item), depth, min_weight),
-                            columns=["item", "hops_from_start"])
+    def related_items_bfs(self, item: str, depth: int = 2, min_weight: int = 2,
+                          above_chance: bool = True) -> pd.DataFrame:
+        """BFS from ``item``. above_chance follows only pairs with lift > 1;
+        without it the dense graph links almost everything within two hops."""
+        found = self.graph.bfs_related(self._norm(item), depth, min_weight, 1.0 if above_chance else None)
+        return pd.DataFrame(found, columns=["item", "hops_from_start"])
+
+    def graph_stats(self) -> pd.DataFrame:
+        """Size and density of the graph, overall and above chance. O(V + E)."""
+        g = self.graph
+        v = g.node_count
+        above = sum(1 for a, b, _ in g.edges() if g.lift(a, b) > 1)
+        possible = v * (v - 1) / 2 or 1
+        return pd.DataFrame([{"items": v, "pairs": g.edge_count, "possible_pairs": int(possible),
+                              "density": round(g.density, 4), "pairs_above_chance": above,
+                              "density_above_chance": round(above / possible, 4)}])
 
     def hub_items(self, k: int = 10) -> pd.DataFrame:
         return pd.DataFrame(self.graph.most_connected(k), columns=["item", "weighted_degree"])
 
-    def clusters(self, min_weight: int) -> list[list[str]]:
+    def clusters(self, min_weight: int, above_chance: bool = False) -> list[list[str]]:
         """Groups of 2+ items joined by edges of at least ``min_weight`` (DFS), largest first."""
-        comps = [sorted(c) for c in self.graph.connected_components(min_weight) if len(c) > 1]
+        min_lift = 1.0 if above_chance else None
+        comps = [sorted(c) for c in self.graph.connected_components(min_weight, min_lift) if len(c) > 1]
         return sorted(comps, key=lambda c: (-len(c), c))
 
-    def product_clusters(self, min_weight: int) -> pd.DataFrame:
-        comps = self.clusters(min_weight)
+    def product_clusters(self, min_weight: int, above_chance: bool = False) -> pd.DataFrame:
+        comps = self.clusters(min_weight, above_chance)
         return pd.DataFrame({"cluster": range(1, len(comps) + 1),
                              "size": [len(c) for c in comps],
                              "items": [", ".join(c) for c in comps]})
