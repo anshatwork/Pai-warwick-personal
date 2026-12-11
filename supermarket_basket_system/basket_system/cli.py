@@ -23,9 +23,11 @@ from pathlib import Path
 import pandas as pd
 
 from .app import BasketApplication
+from .auth import AuthService
 from .config import AppConfig
 from .data_cleaner import DataCleaner
-from .repository import RecordNotFoundError
+from .mailer import mailer_from_env
+from .repository import RecordNotFoundError, UserRepository
 from .structures import RANKINGS
 from .ui_cli import UserInterface
 
@@ -153,6 +155,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="required: confirms the deletion")
     p = command("basket", "show one basket", table=True)
     p.add_argument("transaction", type=int)
+
+    p = command("user", "manage sign-in accounts (see docs/ROLES_LOGIN_DEALS.md)")
+    users = p.add_subparsers(dest="user_command", metavar="action", required=True)
+    u = users.add_parser("add", help="create an account")
+    u.add_argument("email")
+    u.add_argument("--role", choices=["customer", "staff", "manager"], default="staff")
+    u.add_argument("--member", type=_positive, help="member number (customers)")
+    users.add_parser("list", help="list accounts")
+    users.add_parser("seed-customers", help="give every member a member<ID>@example.com account")
+    u = users.add_parser("token", help="print a session token for an account (for scripts)")
+    u.add_argument("email")
     return parser
 
 
@@ -243,8 +256,27 @@ def run_demo(app: BasketApplication, csv: Path | None, out: Printer = print) -> 
     out(f"excel: {app.exporter.to_excel(app.full_report(), 'basket_report')}")
 
 
+def _user(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
+    """Account commands. Whoever can run the CLI can already edit the database
+    file, so these need no sign-in."""
+    auth = AuthService(UserRepository(app.db), mailer_from_env())
+    if args.user_command == "add":
+        user = auth.add_user(args.email, args.role, member_id=args.member)
+        out(f"Added {user['email']} as {user['role']} (user {user['user_id']}).")
+    elif args.user_command == "list":
+        rows = auth.users.list_users()
+        out(pd.DataFrame(rows).to_string(index=False) if rows else "(no accounts)")
+    elif args.user_command == "seed-customers":
+        out(f"Created {auth.seed_customers()} customer accounts.")
+    else:
+        out(auth.issue_session(args.email).token)
+
+
 def dispatch(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
     """Runs one parsed command. Raises ValueError etc.; main() turns those into exit codes."""
+    if args.command == "user":
+        _user(app, args, out)
+        return
     if args.command == "import":
         for key, value in app.import_csv(args.csv).as_dict().items():
             out(f"{key:<24}{value}")

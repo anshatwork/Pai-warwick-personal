@@ -5,13 +5,28 @@ Run locally:
 Interactive docs are served at http://127.0.0.1:8000/docs
 """
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from basket_system import __version__
 
 from . import errors
-from .routers import admin, algorithms, analytics, charts, edits, exports, health, records
+from .auth import as_staff
+from .routers import (
+    admin,
+    algorithms,
+    analytics,
+    auth,
+    charts,
+    data_fixes,
+    deals,
+    edits,
+    exports,
+    health,
+    layout,
+    records,
+    users,
+)
 from .settings import cors_origins
 
 
@@ -24,14 +39,23 @@ def create_app(allowed_origins: list[str] | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     errors.install(app)
+    # Who may call what (docs/ROLES_LOGIN_DEALS.md). Health and sign-in are open;
+    # the shop-wide dashboards are for staff and managers; edits and admin
+    # check their own roles route by route.
+    staff = [Depends(as_staff)]
     app.include_router(health.router, prefix="/api")
-    app.include_router(analytics.router, prefix="/api")
-    app.include_router(records.router, prefix="/api")
-    app.include_router(algorithms.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(users.router, prefix="/api")
+    app.include_router(analytics.router, prefix="/api", dependencies=staff)
+    app.include_router(records.router, prefix="/api", dependencies=staff)
+    app.include_router(algorithms.router, prefix="/api", dependencies=staff)
+    app.include_router(exports.router, prefix="/api", dependencies=staff)
+    app.include_router(charts.router, prefix="/api", dependencies=staff)
+    app.include_router(data_fixes.router, prefix="/api")  # before edits: /items/merge vs PATCH /items/{item:path}
     app.include_router(edits.router, prefix="/api")
     app.include_router(admin.router, prefix="/api")
-    app.include_router(exports.router, prefix="/api")
-    app.include_router(charts.router, prefix="/api")
+    app.include_router(deals.router, prefix="/api")  # roles checked per route; /me is for any signed-in member
+    app.include_router(layout.router, prefix="/api")  # managers
     return app
 
 

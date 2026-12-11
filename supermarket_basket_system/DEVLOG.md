@@ -47,6 +47,49 @@ the exact day they happened. Review and correct anything that does not match wha
   [R36]) needs no threshold and puts brandy (+7.0, lift 2.17) first for whole milk. Top pairs keep count as their default,
   because "most common bundles" is a different question. The network chart and dashboard use excess.
 
+- **Sign-in by emailed code or Google, not passwords** (2026-12-11). No password storage, reset flow or strength rules to get
+  wrong. Codes and session tokens are stored only as SHA-256 hashes; codes expire in 10 minutes and lock after 5 wrong tries.
+  Rejected: JWTs, because a stored, hashed session can be revoked at once (sign-out, disabling a member of staff) without a
+  deny-list. `POST /auth/otp/request` answers 202 for every well-formed email so it cannot reveal who has an account.
+- **Roles checked on the server per router** (`require_role`), ordered customer < staff < manager. Staff may add a basket line
+  (recording a sale) but not change existing data; that is a manager's job and every write goes to `audit_log`.
+- **Account tables survive a CSV re-import.** `reset()` drops only the basket tables. `users.member_id` has no foreign key,
+  because `members` is dropped and rebuilt on import.
+- **Dataset members get `member<ID>@example.com`** (`user seed-customers`). The domain is reserved (RFC 2606), so a code can
+  never reach a real person by accident.
+
+- **Rejected rows are quarantined, not just counted** (`rejected_rows`, rebuilt on each import). A manager fixes a row by
+  re-entering typed values (member >= 1, ISO date, item), which go through the normal add-line path. Re-parsing the corrected
+  text with the importer was rejected: its day-first fallback would read `2015-03-01` as 3 January.
+- **Near-duplicate item names are suggestions only.** On `Supermarket_dataset_PAI.csv` (run 2026-12-11): 0 rejected rows and no
+  name pairs at similarity >= 0.85 (difflib ratio, 0.075 s for 167 names). At 0.75-0.85 every match was a different product
+  (`bottled beer` / `bottled water`, `curd cheese` / `hard cheese`), so names are never merged automatically; the default
+  threshold is 0.85 and a manager confirms each merge.
+
+- **Deals are percentages and are valued in baskets, not money**, because the data has no prices (out of scope in the brief).
+  The discount falls as confidence(A->B) rises (people who already buy B need no payment to do so) and rises with lift.
+  Rejected: a flat discount on the top pairs by count, which would mostly discount whole milk because it is in everything.
+- **Bundle lifts on the real dataset are weak.** On `Supermarket_dataset_PAI.csv` (run 2026-12-11) the top bundle suggestions
+  have lift about 1.1-1.2 (e.g. yogurt / sausage, lift 1.109), so the estimated extra sales are modest. The suggestions are a
+  starting point for a manager, who publishes each one by hand.
+- **Personalised ranking is a hand-set score** (share of the member's baskets with the trigger, + 0.5 x with the target,
+  + 0.3 if the graph recommends the target; win-back first for lapsed members). Simple to explain and test; the weights are
+  a judgement, not fitted, which is a limitation to discuss.
+
+- **The landing page shows real baskets only to staff and managers.** Before sign-in it cycled through members' real baskets for
+  anyone; now visitors and customers see a sign-in prompt instead. Downloads became fetches with the token, because a plain
+  link cannot send an `Authorization` header.
+- **Session token in `localStorage`, not an HttpOnly cookie.** Simpler and needs no CSRF protection; the cost is that a
+  cross-site-scripting bug could read it. Sessions expire after 7 days and can be revoked.
+- **Roles in the frontend only choose what to show.** Hiding a tab is not access control; every route checks the role again.
+
+- **Layout zones by size-capped Kruskal + union-find** (`placement.py`). Pairs are ranked by lift with at least 20 shared
+  baskets, then joined strongest first unless the zone would pass 6 items. Rejected: DFS connected components above a weight
+  threshold (the existing clusters), because they use counts (popularity) rather than lift. Measured on the real dataset: at
+  every threshold from 10 to 120 shared baskets DFS finds exactly one cluster, always containing whole milk (97 items at 10,
+  29 at 50, 7 at 120), which is no help for placing shelves. On `Supermarket_dataset_PAI.csv` (run 2026-12-11) the defaults give 33 links
+  and 11 zones covering 36 of 167 items, in under 1 ms after the graph is built.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
@@ -64,8 +107,29 @@ the exact day they happened. Review and correct anything that does not match wha
   fail the "add item" test, because the test never built the graph before the edit, so there was nothing stale. Found by removing
   lines on purpose to see whether tests fail; the test now queries the graph first.
 
+- **Adding sign-in turned 60 API tests red (401)**, as expected, since they called routes anonymously. The shared test client
+  now signs in as a manager; new tests check each role, including that anonymous calls get 401 and staff get 403 on fixes.
+
+- **Deal heap results were unpacked the wrong way round.** `TopKHeap.top_k` returns `(label, score)`, but the first draft of
+  `deals.py` read `(score, label)`. Caught when running the engine on the real dataset, before any test was written.
+- **A personalised-deal test expected the wrong order.** It assumed the bundle would rank first for member 1; by the scoring
+  rule the win-back deal (1.5) beats it (1.25) because member 1 is lapsed. The rule was right; the test was corrected.
+
+- **The first sign-in code never reached the server log, and the activity log went silent** (found 2026-12-11 while signing in
+  through the dashboard). The API's cached mailer was created before any request had made the file-backed `ActivityLogger`, and
+  creating an `ActivityLogger` with no file puts a do-nothing handler on the shared logger, so every later log line in that
+  process was dropped. The console mailer now has its own stderr logger; a regression test fails on the old code and passes now.
+
+- **The top bar overflowed after adding the account controls** (search box pushed 140 px past the edge at 1024 px; the Deals page
+  447 px wide on a 375 px phone). Seen in the browser, not by any test. Fixed with a fourth grid column, hiding the email on
+  narrow screens, and letting panels and tables shrink.
+
+- **A seventh tab (Layout) pushed the manager's Sign out button 59 px off screen at 1024 px.** Seen in the browser. The top bar
+  now moves the tabs to a second row below 1100 px instead of 900 px.
+
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.
 - The cache timings above come from `data/sample_groceries.csv`, which is synthetic. The real dataset (`data/Supermarket_dataset_PAI.csv`)
   has been profiled and timed, but its results are not written up yet.
+- The 30-second resend limit for codes is per email only; there is no per-IP limit, so many addresses could be tried quickly.

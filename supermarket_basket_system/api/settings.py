@@ -19,3 +19,19 @@ def cors_origins() -> list[str]:
     raw = os.environ.get("BASKET_CORS_ORIGINS", "")
     origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
     return origins or list(DEFAULT_ORIGINS)
+
+
+# ---- sign-in settings (docs/ROLES_LOGIN_DEALS.md) ---------------------------
+#   BASKET_MANAGER_EMAILS   comma-separated emails that become managers on first sign-in
+#   BASKET_GOOGLE_CLIENT_ID OAuth client id for Google sign-in; unset turns it off
+#   BASKET_SESSION_DAYS     how long a session lasts (default 7)
+def manager_emails() -> list[str]:
+    return [e.strip().lower() for e in os.environ.get("BASKET_MANAGER_EMAILS", "").split(",") if e.strip()]
+
+
+def google_client_id() -> str | None:
+    return os.environ.get("BASKET_GOOGLE_CLIENT_ID", "").strip() or None
+
+
+def session_days() -> int:
+    return int(os.environ.get("BASKET_SESSION_DAYS", "7"))

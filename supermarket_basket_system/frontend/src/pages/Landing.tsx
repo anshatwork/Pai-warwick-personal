@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { BasketLine } from "../api/types";
 import Basket3D from "../components/Basket3D";
 import ItemSearch from "../components/ItemSearch";
+import { hasRole, useAuth } from "../auth";
 import { useApi } from "../hooks/useApi";
 import { itemIcon } from "../itemIcons";
 import { href, navigate } from "../router";
@@ -34,8 +35,12 @@ async function loadBaskets(): Promise<Basket[]> {
 }
 
 export default function Landing() {
-  const summary = useApi(api.summary);
-  const baskets = useApi(loadBaskets);
+  const auth = useAuth();
+  // Real baskets are member data: only staff and managers see them here.
+  const canSee = auth.status === "signed-in" && hasRole(auth.user.role, "staff");
+  const signedIn = auth.status === "signed-in";
+  const summary = useApi(() => (canSee ? api.summary() : Promise.resolve(null)), [canSee]);
+  const baskets = useApi(() => (canSee ? loadBaskets() : Promise.resolve([] as Basket[])), [canSee]);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -48,7 +53,7 @@ export default function Landing() {
     return () => clearInterval(timer);
   }, [paused, list.length]);
 
-  const s = summary.status === "ready" ? summary.data : undefined;
+  const s = summary.status === "ready" && summary.data ? summary.data : undefined;
 
   return (
     <div className="landing">
@@ -56,12 +61,14 @@ export default function Landing() {
         <a className="wordmark wordmark-light" href={href("home")}>
           Basket
         </a>
-        <nav className="landing-links" aria-label="Pages">
-          <a href={href("overview")}>Overview</a>
-          <a href={href("lab")}>Basket Lab</a>
-          <a href={href("insights")}>Insights</a>
-          <a href={href("data")}>Data</a>
-        </nav>
+        {canSee && (
+          <nav className="landing-links" aria-label="Pages">
+            <a href={href("overview")}>Overview</a>
+            <a href={href("lab")}>Basket Lab</a>
+            <a href={href("insights")}>Insights</a>
+            <a href={href("data")}>Data</a>
+          </nav>
+        )}
       </header>
 
       <section className="hero">
@@ -72,10 +79,10 @@ export default function Landing() {
               ? `${fmt.format(s.baskets)} real shopping baskets from ${fmt.format(s.unique_members)} members. Pick one item and see what usually comes with it.`
               : "Real shopping baskets, item by item. Pick one item and see what usually comes with it."}
           </p>
-          <ItemSearch className="hero-search" placeholder="Try whole milk" />
+          {canSee && <ItemSearch className="hero-search" placeholder="Try whole milk" />}
           <div className="hero-actions">
-            <a className="btn btn-primary" href={href("overview")}>
-              Open the dashboard
+            <a className="btn btn-primary" href={href(canSee ? "overview" : "me")}>
+              {canSee ? "Open the dashboard" : signedIn ? "See my deals" : "Sign in"}
             </a>
             {current && (
               <button type="button" className="btn btn-ghost" onClick={() => navigate("lab", { item: current.lines[0].item_name })}>
@@ -92,7 +99,11 @@ export default function Landing() {
             size={340}
             label={current ? `Basket ${current.id}: ${current.lines.map((l) => l.item_name).join(", ")}` : "Empty basket"}
           />
-          <Receipt basket={current} loading={baskets.status === "loading"} failed={baskets.status === "error"} />
+          {canSee ? (
+            <Receipt basket={current} loading={baskets.status === "loading"} failed={baskets.status === "error"} />
+          ) : (
+            <p className="receipt-empty">Sign in to see deals picked from what you buy.</p>
+          )}
           {list.length > 1 && (
             <div className="stage-controls">
               <button type="button" className="btn btn-ghost btn-small" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>

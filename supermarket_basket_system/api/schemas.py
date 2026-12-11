@@ -2,6 +2,7 @@
 them in the OpenAPI docs, which gives the frontend a fixed contract."""
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -169,3 +170,200 @@ class Benchmark(BaseModel):
     operations: list[OperationTiming]
     graph_matches_sql: bool
     pairs_compared: int
+
+
+# ---- accounts and sign-in ----------------------------------------------------
+Role = Literal["customer", "staff", "manager"]
+
+
+class EmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class CodeIn(EmailIn):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class GoogleIn(BaseModel):
+    id_token: str = Field(min_length=10, max_length=4096)
+
+
+class User(BaseModel):
+    user_id: int
+    email: str
+    role: Role
+    member_id: int | None
+    display_name: str | None
+    active: bool
+    created_at: str
+
+
+class SessionOut(BaseModel):
+    token: str
+    expires_at: str
+    user: User
+
+
+class AuthConfig(BaseModel):
+    email_code: bool
+    google_client_id: str | None
+
+
+class NewUser(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    role: Role = "staff"
+    display_name: str | None = Field(None, max_length=100)
+    member_id: int | None = Field(None, ge=1)
+
+
+class UserUpdate(BaseModel):
+    email: str | None = Field(None, min_length=3, max_length=254)
+    role: Role | None = None
+    display_name: str | None = Field(None, max_length=100)
+    member_id: int | None = Field(None, ge=1)
+    active: bool | None = None
+
+
+class AuditEntry(BaseModel):
+    audit_id: int
+    at: str
+    user_id: int | None
+    email: str | None
+    action: str
+    detail: str
+
+
+# ---- data fixes (manager) ------------------------------------------------------
+class RejectedRow(BaseModel):
+    row_id: int
+    line_no: int
+    member_raw: str
+    date_raw: str
+    item_raw: str
+    reason: str
+    status: Literal["open", "fixed", "discarded"]
+    transaction_id: int | None
+    resolved_by: int | None
+    resolved_at: str | None
+
+
+class RejectedSummary(BaseModel):
+    counts: dict[str, int]
+    rows: list[RejectedRow]
+
+
+class RejectedFix(NewBasketItem):
+    """Corrected values for a rejected row (same rules as adding a line)."""
+
+
+class SimilarItems(BaseModel):
+    item_a: str
+    item_b: str
+    similarity: float
+    baskets_a: int
+    baskets_b: int
+    suggested_target: str
+
+
+class ItemMerge(BaseModel):
+    source: str = Field(min_length=1, max_length=100)
+    target: str = Field(min_length=1, max_length=100)
+
+
+class MergeResult(BaseModel):
+    source: str
+    target: str
+    lines_moved: int
+
+
+# ---- deals ---------------------------------------------------------------------
+DealKind = Literal["bundle", "slow_mover", "winback"]
+DealStatus = Literal["active", "paused", "ended"]
+
+
+class DealSuggestion(BaseModel):
+    kind: DealKind
+    trigger_item: str | None
+    target_item: str
+    discount_pct: int
+    title: str
+    co_baskets: int
+    confidence: float
+    lift: float
+    est_reach: int
+    est_extra_sales: float
+    why: str
+
+
+class NewDeal(BaseModel):
+    kind: DealKind
+    trigger_item: str | None = Field(None, max_length=100)
+    target_item: str = Field(min_length=1, max_length=100)
+    discount_pct: int = Field(ge=1, le=90)
+    title: str | None = Field(None, max_length=120)
+    est_reach: int = Field(0, ge=0)
+    est_extra_sales: float = Field(0, ge=0)
+
+
+class DealUpdate(BaseModel):
+    status: DealStatus | None = None
+    discount_pct: int | None = Field(None, ge=1, le=90)
+
+
+class Deal(BaseModel):
+    deal_id: int
+    kind: DealKind
+    trigger_item: str | None
+    target_item: str
+    discount_pct: int
+    title: str
+    status: DealStatus
+    est_reach: int
+    est_extra_sales: float
+    created_by: int | None
+    created_at: str
+
+
+class MemberDeal(Deal):
+    relevance: float
+    reason: str
+
+
+class MemberProfile(BaseModel):
+    member_id: int
+    baskets: int
+    favourites: list[ItemFrequency]
+
+
+# ---- store layout (manager) ---------------------------------------------------
+class LayoutLink(BaseModel):
+    item_a: str
+    item_b: str
+    co_baskets: int
+    lift: float
+    confidence_a_to_b: float
+    confidence_b_to_a: float
+
+
+class LayoutZone(BaseModel):
+    zone: int
+    items: list[str]
+    links: list[LayoutLink]
+    mean_lift: float
+    reach_at_least: int
+
+
+class Anchor(BaseModel):
+    item: str
+    baskets: int
+    share: float
+
+
+class LayoutReport(BaseModel):
+    baskets: int
+    items: int
+    candidate_links: int
+    items_in_zones: int
+    pairs: list[LayoutLink]
+    zones: list[LayoutZone]
+    anchors: list[Anchor]

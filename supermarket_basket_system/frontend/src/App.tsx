@@ -1,27 +1,54 @@
+import { useEffect } from "react";
+import { useAuth } from "./auth";
 import TopBar from "./components/TopBar";
 import BasketLab from "./pages/BasketLab";
 import Data from "./pages/Data";
+import Deals from "./pages/Deals";
 import Insights from "./pages/Insights";
 import Landing from "./pages/Landing";
+import Layout from "./pages/Layout";
+import Login from "./pages/Login";
+import Manage from "./pages/Manage";
+import MyDeals from "./pages/MyDeals";
 import Overview from "./pages/Overview";
-import { useRoute } from "./router";
+import { homeFor, navigate, pagesFor, useRoute } from "./router";
 import "./styles/layout.css";
 import "./styles/components.css";
 
 export default function App() {
   const { page, params } = useRoute();
+  const auth = useAuth();
+  const role = auth.status === "signed-in" ? auth.user.role : null;
+  // A page the role cannot use (e.g. a customer following a dashboard link) goes to that role's home page.
+  const allowed = role !== null && (page === "home" || pagesFor(role).some((p) => p.id === page));
+
+  useEffect(() => {
+    if (role && !allowed) navigate(homeFor(role));
+  }, [role, allowed]);
+
   if (page === "home") return <Landing />;
+  if (auth.status === "loading") return <p className="muted" style={{ padding: 24 }}>Checking your sign-in…</p>;
+  if (auth.status === "signed-out") return <Login />;
+  if (!allowed) return null;
 
   return (
     <div className="shell">
       <TopBar current={page} />
       <main className="content">
-        {page === "overview" ? (
+        {page === "me" ? (
+          <MyDeals />
+        ) : page === "overview" ? (
           <Overview />
         ) : page === "lab" ? (
           <BasketLab item={params.get("item")} />
         ) : page === "insights" ? (
           <Insights />
+        ) : page === "deals" ? (
+          <Deals />
+        ) : page === "layout" ? (
+          <Layout />
+        ) : page === "manage" ? (
+          <Manage tab={params.get("tab")} />
         ) : (
           <Data member={params.get("member")} />
         )}

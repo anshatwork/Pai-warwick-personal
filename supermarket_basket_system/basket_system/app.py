@@ -45,6 +45,7 @@ class BasketApplication:
         clean, report = cleaner.clean(raw)
         self.db.reset()
         self.db.load_clean_dataframe(clean)
+        self.db.load_rejected(cleaner.rejected)
         self.algorithms.invalidate()
         self.last_cleaning_report = report
         return report

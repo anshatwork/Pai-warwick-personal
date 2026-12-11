@@ -28,6 +28,7 @@ import pandas as pd
 from .activity_logger import ActivityLogger
 
 _WHITESPACE = re.compile(r"\s+")
+REJECTED_COLUMNS = ["line_no", "member_raw", "date_raw", "item_raw", "reason"]
 
 
 @dataclass
@@ -56,11 +57,17 @@ class DataCleaner:
         self.item_aliases = {self.normalise_item(k): self.normalise_item(v)
                              for k, v in (item_aliases or {}).items()}
         self.logger = logger or ActivityLogger()
+        # Rows the last clean() dropped, with why, so a manager can repair them
+        # instead of losing them (docs/ROLES_LOGIN_DEALS.md section 3).
+        self.rejected = pd.DataFrame(columns=REJECTED_COLUMNS)
 
     # ---- public API -------------------------------------------------------
     def clean(self, raw: pd.DataFrame) -> tuple[pd.DataFrame, CleaningReport]:
         report = CleaningReport(rows_in=len(raw), policy=self.duplicate_policy)
         df = raw.copy()
+        # CSV line number: the default 0-based index, +1 for the header, +1 to count from 1.
+        df["line_no"] = range(2, len(df) + 2)
+        self._rejects: list[pd.DataFrame] = []
 
         df = self._drop_missing(df, report)
         df = self._clean_members(df, report)
@@ -70,6 +77,8 @@ class DataCleaner:
         df = self._parse_dates(df, report)
         df = self._resolve_duplicates(df, report)
 
+        self.rejected = (pd.concat(self._rejects, ignore_index=True) if self._rejects
+                         else pd.DataFrame(columns=REJECTED_COLUMNS))
         df["basket_id"] = df["member_id"].astype(str) + "_" + df["date"].dt.strftime("%Y-%m-%d")
         df = df.sort_values(["date", "member_id", "item"]).reset_index(drop=True)
         report.rows_out = len(df)
@@ -89,20 +98,31 @@ class DataCleaner:
         return {bid: set(items) for bid, items in clean.groupby("basket_id")["item"]}
 
     # ---- individual steps -------------------------------------------------
-    @staticmethod
-    def _drop_missing(df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+    def _reject(self, rows: pd.DataFrame, reason: str) -> None:
+        if rows.empty:
+            return
+        out = pd.DataFrame({
+            "line_no": rows["line_no"].astype(int),
+            "member_raw": rows["Member_number"].astype("string").fillna(""),
+            "date_raw": rows["Date"].astype("string").fillna(""),
+            "item_raw": rows["itemDescription"].astype("string").fillna(""),
+            "reason": reason,
+        })
+        self._rejects.append(out[REJECTED_COLUMNS])
+
+    def _drop_missing(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
         for col in ("Member_number", "Date", "itemDescription"):
             df[col] = df[col].astype("string").str.strip().replace("", pd.NA)
-        before = len(df)
-        df = df.dropna(subset=["Member_number", "Date", "itemDescription"])
-        report.missing_dropped = before - len(df)
-        return df
+        missing = df[["Member_number", "Date", "itemDescription"]].isna().any(axis=1)
+        self._reject(df[missing], "missing value")
+        report.missing_dropped = int(missing.sum())
+        return df[~missing]
 
-    @staticmethod
-    def _clean_members(df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+    def _clean_members(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
         member = pd.to_numeric(df["Member_number"], errors="coerce")
         valid = member.notna() & (member > 0) & (member == member.round())
         report.invalid_member_dropped = int((~valid).sum())
+        self._reject(df[~valid], "member number is not a positive whole number")
         df = df[valid].copy()
         df["member_id"] = member[valid].astype("int64")
         return df
@@ -117,6 +137,7 @@ class DataCleaner:
                                                  errors="coerce", format="mixed")
         valid = parsed.notna()
         report.invalid_date_dropped = int((~valid).sum())
+        self._reject(df[~valid], "date could not be read")
         df = df[valid].copy()
         df["date"] = parsed[valid].dt.normalize()
         return df
