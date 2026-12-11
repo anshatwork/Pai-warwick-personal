@@ -40,6 +40,17 @@ the exact day they happened. Review and correct anything that does not match wha
 - **One error shape** (`{"error": {status, message, fields, request_id}}`) so a frontend needs one handler. Request logs record the path
   only, not the query string, because query strings can contain search text.
 
+- **Sign-in by emailed code or Google, not passwords** (2026-12-11). No password storage, reset flow or strength rules to get
+  wrong. Codes and session tokens are stored only as SHA-256 hashes; codes expire in 10 minutes and lock after 5 wrong tries.
+  Rejected: JWTs, because a stored, hashed session can be revoked at once (sign-out, disabling a member of staff) without a
+  deny-list. `POST /auth/otp/request` answers 202 for every well-formed email so it cannot reveal who has an account.
+- **Roles checked on the server per router** (`require_role`), ordered customer < staff < manager. Staff may add a basket line
+  (recording a sale) but not change existing data; that is a manager's job and every write goes to `audit_log`.
+- **Account tables survive a CSV re-import.** `reset()` drops only the basket tables. `users.member_id` has no foreign key,
+  because `members` is dropped and rebuilt on import.
+- **Dataset members get `member<ID>@example.com`** (`user seed-customers`). The domain is reserved (RFC 2606), so a code can
+  never reach a real person by accident.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
@@ -57,8 +68,12 @@ the exact day they happened. Review and correct anything that does not match wha
   fail the "add item" test, because the test never built the graph before the edit, so there was nothing stale. Found by removing
   lines on purpose to see whether tests fail; the test now queries the graph first.
 
+- **Adding sign-in turned 60 API tests red (401)**, as expected, since they called routes anonymously. The shared test client
+  now signs in as a manager; new tests check each role, including that anonymous calls get 401 and staff get 403 on fixes.
+
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.
 - The cache timings above come from `data/sample_groceries.csv`, which is synthetic. The real dataset (`data/Supermarket_dataset_PAI.csv`)
   has been profiled and timed, but its results are not written up yet.
+- The 30-second resend limit for codes is per email only; there is no per-IP limit, so many addresses could be tried quickly.

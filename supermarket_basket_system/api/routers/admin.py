@@ -11,6 +11,7 @@ from basket_system.app import BasketApplication
 from basket_system.config import AppConfig
 from basket_system.data_loader import DataValidationError
 
+from ..auth import Auditor, manager_auditor
 from ..dependencies import get_config
 from ..graph_cache import graph_cache
 from ..schemas import ImportReport
@@ -20,7 +21,8 @@ router = APIRouter(tags=["admin"])
 
 @router.post("/import", response_model=ImportReport)
 def import_csv(confirm: bool = Query(False, description="must be true: this wipes all edits"),
-               config: AppConfig = Depends(get_config)) -> ImportReport:
+               config: AppConfig = Depends(get_config),
+               who: Auditor = Depends(manager_auditor)) -> ImportReport:
     if not confirm:
         raise HTTPException(400, "Import replaces all data, including edits. Repeat with ?confirm=true")
     application = BasketApplication(config)
@@ -34,4 +36,5 @@ def import_csv(confirm: bool = Query(False, description="must be true: this wipe
     finally:
         application.close()
         graph_cache.clear()
+    who.log("IMPORT_CSV", f"rows_out={report.rows_out} baskets={baskets}")
     return ImportReport(**report.as_dict(), baskets=baskets)

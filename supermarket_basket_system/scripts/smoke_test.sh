@@ -7,6 +7,10 @@ set -euo pipefail
 PORT="${PORT:-8765}"
 BASE="http://127.0.0.1:${PORT}/api"
 
+# Routes need a signed-in user: create a manager and take a session token from the CLI.
+python main.py user add smoke-manager@example.com --role manager > /dev/null 2>&1 || true
+TOKEN="$(python main.py user token smoke-manager@example.com)"
+
 python -m uvicorn api.main:app --port "$PORT" > uvicorn.log 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
@@ -17,7 +21,7 @@ for _ in $(seq 1 30); do
 done
 
 check() {  # check <method> <path> <expected status>
-  status=$(curl -s -o /dev/null -w '%{http_code}' -X "$1" "$BASE$2")
+  status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -X "$1" "$BASE$2")
   if [ "$status" != "$3" ]; then
     echo "FAIL $1 $2 -> $status (expected $3)"; cat uvicorn.log; exit 1
   fi
@@ -25,6 +29,10 @@ check() {  # check <method> <path> <expected status>
 }
 
 check GET  /health 200
+check GET  /auth/me 200
+status=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/summary")
+[ "$status" = "401" ] || { echo "FAIL GET /summary without a token -> $status (expected 401)"; exit 1; }
+echo "ok   GET /summary without a token -> 401"
 check POST "/import?confirm=true" 200
 check GET  /summary 200
 check GET  "/items?limit=5" 200

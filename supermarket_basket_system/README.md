@@ -64,6 +64,28 @@ uvicorn api.main:app --reload     # interactive docs at http://127.0.0.1:8000/do
 | Admin | `POST /import?confirm=true` (**wipes all edits**) |
 | Downloads | `GET /export/csv?dataset=...`, `GET /export/report.xlsx`, `GET /charts/{name}.png` |
 
+### Sign-in and roles
+
+Every route except `/health` and `/auth/*` needs `Authorization: Bearer <token>`. Roles: **customer** (own data only), **staff**
+(dashboards, record a sale), **manager** (fix data, reload the CSV, manage staff, audit log). See `docs/ROLES_LOGIN_DEALS.md`.
+
+| Route | Who |
+|---|---|
+| `POST /auth/otp/request {email}`, `POST /auth/otp/verify {email, code}` | anyone: email one-time code |
+| `POST /auth/google {id_token}`, `GET /auth/config`, `GET /auth/me`, `POST /auth/logout` | anyone / signed in |
+| Analytics, records, algorithms, downloads; `POST /baskets/items` | staff and managers |
+| Other edits, `POST /import`, `GET/POST/PATCH /users`, `GET /audit` | managers |
+
+```bash
+python main.py user add you@example.org --role manager   # first manager (or set BASKET_MANAGER_EMAILS)
+python main.py user seed-customers                       # member<ID>@example.com for every member
+python main.py user token you@example.org                # a session token for scripts and curl
+```
+
+With no `BASKET_SMTP_HOST` set, codes are written to the server log instead of emailed. Sign-in variables: `BASKET_SMTP_HOST`,
+`BASKET_SMTP_PORT`, `BASKET_SMTP_USER`, `BASKET_SMTP_PASSWORD`, `BASKET_SMTP_FROM`, `BASKET_GOOGLE_CLIENT_ID`,
+`BASKET_MANAGER_EMAILS`, `BASKET_SESSION_DAYS`.
+
 Errors always look like `{"error": {"status", "message", "fields", "request_id"}}`; the same `request_id` appears in the `X-Request-ID` header and in the server log.
 
 Optional environment variables: `BASKET_CONFIG` (another config.ini) and `BASKET_DATABASE` (SQLite file) apply to both the CLI and the API; `BASKET_CORS_ORIGINS` (comma-separated frontend origins; default is the local Vite and CRA ports) applies to the API.

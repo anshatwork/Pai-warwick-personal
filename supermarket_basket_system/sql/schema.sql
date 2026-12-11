@@ -52,3 +52,51 @@ SELECT  t.transaction_id,
 FROM basket_items bi
 JOIN transactions t ON t.transaction_id = bi.transaction_id
 JOIN items        i ON i.item_id        = bi.item_id;
+
+-- ---------------------------------------------------------------------------
+-- Accounts, sign-in, audit and deals (docs/ROLES_LOGIN_DEALS.md).
+-- DatabaseManager.reset() drops only the basket tables above, so these tables
+-- survive a CSV re-import. users.member_id has no FOREIGN KEY on purpose:
+-- members is dropped and rebuilt on import, and a customer's account must not
+-- be deleted (or block the import) when that happens.
+-- Timestamps are UTC ISO-8601 text written by Python ('YYYY-MM-DDTHH:MM:SS'),
+-- so string comparison is time comparison.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    user_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    email          TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    role           TEXT    NOT NULL CHECK (role IN ('customer', 'staff', 'manager')),
+    member_id      INTEGER UNIQUE,
+    display_name   TEXT,
+    active         INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at     TEXT    NOT NULL,
+    created_by     INTEGER REFERENCES users(user_id) ON DELETE SET NULL
+);
+
+-- Only a SHA-256 hash of each session token is stored [R7].
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash     TEXT    PRIMARY KEY,
+    user_id        INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    created_at     TEXT    NOT NULL,
+    expires_at     TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- At most one live code per email; a new request replaces the old one.
+CREATE TABLE IF NOT EXISTS otp_codes (
+    email          TEXT    PRIMARY KEY COLLATE NOCASE,
+    salt           TEXT    NOT NULL,
+    code_hash      TEXT    NOT NULL,
+    sent_at        TEXT    NOT NULL,
+    expires_at     TEXT    NOT NULL,
+    attempts       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    at             TEXT    NOT NULL,
+    user_id        INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    action         TEXT    NOT NULL,
+    detail         TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);

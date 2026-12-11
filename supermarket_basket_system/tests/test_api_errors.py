@@ -2,6 +2,7 @@ import logging
 
 from fastapi.testclient import TestClient
 
+from api.auth import current_user
 from api.dependencies import get_repository
 from api.main import create_app
 
@@ -48,6 +49,7 @@ def test_unexpected_error_hides_internals_but_logs_them(tmp_path, caplog):
         raise RuntimeError("secret database path /srv/private.db")
 
     app.dependency_overrides[get_repository] = broken
+    app.dependency_overrides[current_user] = lambda: {"user_id": 1, "role": "manager"}  # skip sign-in
     client = TestClient(app, raise_server_exceptions=False)
     with caplog.at_level(logging.ERROR, logger="basket_api"):
         response = client.get("/api/summary")

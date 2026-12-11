@@ -232,3 +232,20 @@ def test_charts_and_exports(run):
     assert saved_path(out).suffix == ".xlsx"
     _, out, _ = run("export", "csv")
     assert out.count("saved ") >= 9
+
+
+def test_user_commands_work_on_an_empty_database(empty_cli):
+    code, out, _ = empty_cli("user", "add", "Boss@Shop.test", "--role", "manager")
+    assert code == 0 and "boss@shop.test as manager" in out
+    code, token, _ = empty_cli("user", "token", "boss@shop.test")
+    assert code == 0 and len(token) > 30
+    assert empty_cli("user", "add", "boss@shop.test")[0] == 1          # duplicate email
+    assert empty_cli("user", "token", "nobody@shop.test")[0] == 1      # unknown account
+    assert empty_cli("user", "add", "not-an-email")[0] == 1
+
+
+def test_seed_customers_after_import(empty_cli):
+    empty_cli("import")
+    code, out, _ = empty_cli("user", "seed-customers")
+    assert code == 0 and "Created 3" in out
+    assert "member3@example.com" in empty_cli("user", "list")[1]

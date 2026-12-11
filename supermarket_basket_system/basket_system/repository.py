@@ -300,3 +300,149 @@ class BasketRepository:
         if cur.rowcount == 0:
             raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
         self.logger.action(f"DELETE basket tx={transaction_id}")
+
+
+class UserRepository:
+    """SQL for accounts, sign-in codes, sessions and the audit log.
+
+    Kept apart from BasketRepository because it has a different lifetime:
+    these tables survive a CSV re-import (see sql/schema.sql). Business rules
+    (who may sign in, code expiry, roles) live in auth.py; this class only
+    reads and writes rows. All timestamps are passed in by the caller, so tests
+    can control the clock.
+    """
+
+    USER_COLUMNS = "user_id, email, role, member_id, display_name, active, created_at, created_by"
+
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        return self.db.connection
+
+    # ---- users ------------------------------------------------------------
+    def get_user(self, user_id: int) -> dict | None:
+        row = self.conn.execute(f"SELECT {self.USER_COLUMNS} FROM users WHERE user_id = ?",
+                                (int(user_id),)).fetchone()
+        return None if row is None else dict(row)
+
+    def find_user_by_email(self, email: str) -> dict | None:
+        row = self.conn.execute(f"SELECT {self.USER_COLUMNS} FROM users WHERE email = ?", (email,)).fetchone()
+        return None if row is None else dict(row)
+
+    def find_user_by_member(self, member_id: int) -> dict | None:
+        row = self.conn.execute(f"SELECT {self.USER_COLUMNS} FROM users WHERE member_id = ?",
+                                (int(member_id),)).fetchone()
+        return None if row is None else dict(row)
+
+    def list_users(self, role: str | None = None) -> list[dict]:
+        sql = f"SELECT {self.USER_COLUMNS} FROM users"
+        params: tuple = ()
+        if role:
+            sql, params = sql + " WHERE role = ?", (role,)
+        return [dict(r) for r in self.conn.execute(sql + " ORDER BY role DESC, email", params)]
+
+    def create_user(self, email: str, role: str, created_at: str, member_id: int | None = None,
+                    display_name: str | None = None, created_by: int | None = None) -> int:
+        try:
+            with self.conn:
+                cur = self.conn.execute(
+                    "INSERT INTO users(email, role, member_id, display_name, created_at, created_by) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (email, role, member_id, display_name, created_at, created_by))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError(f"An account for {email} or member {member_id} already exists") from exc
+        return int(cur.lastrowid)
+
+    def update_user(self, user_id: int, **fields) -> None:
+        """Change any of email, role, member_id, display_name, active."""
+        allowed = {"email", "role", "member_id", "display_name", "active"}
+        changes = {k: v for k, v in fields.items() if k in allowed}
+        if not changes:
+            return
+        # Column names come from the fixed `allowed` set, never from the caller's text.
+        sets = ", ".join(f"{column} = ?" for column in changes)
+        try:
+            with self.conn:
+                cur = self.conn.execute(f"UPDATE users SET {sets} WHERE user_id = ?",
+                                        (*changes.values(), int(user_id)))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError("Another account already has that email or member number") from exc
+        if cur.rowcount == 0:
+            raise RecordNotFoundError(f"No user with user_id={user_id}")
+
+    def next_member_id(self) -> int:
+        """One more than the largest member number in the data or on an account."""
+        row = self.conn.execute(
+            "SELECT MAX(m) FROM (SELECT MAX(member_id) AS m FROM members "
+            "UNION ALL SELECT MAX(member_id) FROM users)").fetchone()
+        return int(row[0] or 0) + 1
+
+    def members_without_account(self) -> list[int]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT member_id FROM members WHERE member_id NOT IN "
+            "(SELECT member_id FROM users WHERE member_id IS NOT NULL) ORDER BY member_id")]
+
+    def create_customers(self, rows: list[tuple[str, int]], created_at: str) -> int:
+        """Bulk insert (email, member_id) customer accounts; existing ones are skipped."""
+        with self.conn:
+            cur = self.conn.executemany(
+                "INSERT OR IGNORE INTO users(email, role, member_id, created_at) VALUES (?, 'customer', ?, ?)",
+                [(email, member, created_at) for email, member in rows])
+        return cur.rowcount
+
+    # ---- one-time codes -----------------------------------------------------
+    def put_otp(self, email: str, salt: str, code_hash: str, sent_at: str, expires_at: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO otp_codes(email, salt, code_hash, sent_at, expires_at, attempts) "
+                "VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(email) DO UPDATE SET salt = excluded.salt, "
+                "code_hash = excluded.code_hash, sent_at = excluded.sent_at, "
+                "expires_at = excluded.expires_at, attempts = 0",
+                (email, salt, code_hash, sent_at, expires_at))
+
+    def get_otp(self, email: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM otp_codes WHERE email = ?", (email,)).fetchone()
+        return None if row is None else dict(row)
+
+    def count_otp_attempt(self, email: str) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE email = ?", (email,))
+
+    def delete_otp(self, email: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM otp_codes WHERE email = ?", (email,))
+
+    # ---- sessions -----------------------------------------------------------
+    def create_session(self, token_hash: str, user_id: int, created_at: str, expires_at: str) -> None:
+        with self.conn:
+            self.conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                              (token_hash, int(user_id), created_at, expires_at))
+
+    def session_user(self, token_hash: str, now: str) -> dict | None:
+        """The active user behind an unexpired session, or None."""
+        row = self.conn.execute(
+            f"SELECT {', '.join('u.' + c.strip() for c in self.USER_COLUMNS.split(','))} "
+            "FROM sessions s JOIN users u ON u.user_id = s.user_id "
+            "WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1", (token_hash, now)).fetchone()
+        return None if row is None else dict(row)
+
+    def delete_session(self, token_hash: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def delete_sessions_for(self, user_id: int) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM sessions WHERE user_id = ?", (int(user_id),))
+
+    # ---- audit log ----------------------------------------------------------
+    def add_audit(self, at: str, user_id: int | None, action: str, detail: str = "") -> None:
+        with self.conn:
+            self.conn.execute("INSERT INTO audit_log(at, user_id, action, detail) VALUES (?, ?, ?, ?)",
+                              (at, user_id, action, detail))
+
+    def audit_entries(self, limit: int = 100, offset: int = 0) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT a.audit_id, a.at, a.user_id, u.email, a.action, a.detail "
+            "FROM audit_log a LEFT JOIN users u ON u.user_id = a.user_id "
+            "ORDER BY a.audit_id DESC LIMIT ? OFFSET ?", (int(limit), int(offset)))]

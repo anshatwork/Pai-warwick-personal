@@ -2,6 +2,7 @@
 them in the OpenAPI docs, which gives the frontend a fixed contract."""
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -164,3 +165,64 @@ class Benchmark(BaseModel):
     operations: list[OperationTiming]
     graph_matches_sql: bool
     pairs_compared: int
+
+
+# ---- accounts and sign-in ----------------------------------------------------
+Role = Literal["customer", "staff", "manager"]
+
+
+class EmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class CodeIn(EmailIn):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class GoogleIn(BaseModel):
+    id_token: str = Field(min_length=10, max_length=4096)
+
+
+class User(BaseModel):
+    user_id: int
+    email: str
+    role: Role
+    member_id: int | None
+    display_name: str | None
+    active: bool
+    created_at: str
+
+
+class SessionOut(BaseModel):
+    token: str
+    expires_at: str
+    user: User
+
+
+class AuthConfig(BaseModel):
+    email_code: bool
+    google_client_id: str | None
+
+
+class NewUser(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    role: Role = "staff"
+    display_name: str | None = Field(None, max_length=100)
+    member_id: int | None = Field(None, ge=1)
+
+
+class UserUpdate(BaseModel):
+    email: str | None = Field(None, min_length=3, max_length=254)
+    role: Role | None = None
+    display_name: str | None = Field(None, max_length=100)
+    member_id: int | None = Field(None, ge=1)
+    active: bool | None = None
+
+
+class AuditEntry(BaseModel):
+    audit_id: int
+    at: str
+    user_id: int | None
+    email: str | None
+    action: str
+    detail: str
