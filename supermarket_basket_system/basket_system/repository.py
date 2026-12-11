@@ -607,12 +607,16 @@ class UserRepository:
         found = (dict(r, taken=bool(r["taken"])) for r in rows)
         return [m for m in found if not (only_free and m["taken"])][:int(limit)]
 
-    def link_member(self, user_id: int, member_id: int, placeholder_email: str) -> None:
-        """Give an unlinked account a member number. The unused placeholder
-        account for that member (if any) is removed in the same transaction;
-        any other holder keeps the number and the caller gets a conflict."""
+    def link_member(self, user_id: int, member_id: int, placeholder_email: str, replace: bool = False) -> None:
+        """Give an account a member number. The unused placeholder account for
+        that member (if any) is removed in the same transaction; any other holder
+        keeps the number and the caller gets a conflict. ``replace`` lets an
+        account that already has a number switch; if the switch fails, the
+        transaction rolls back and the old number is kept."""
         try:
             with self.conn:
+                if replace:
+                    self.conn.execute("UPDATE users SET member_id = NULL WHERE user_id = ?", (int(user_id),))
                 self.conn.execute("DELETE FROM users WHERE member_id = ? AND email = ? AND role = 'customer' "
                                   "AND active = 1", (int(member_id), placeholder_email))
                 cur = self.conn.execute("UPDATE users SET member_id = ? WHERE user_id = ? AND member_id IS NULL",

@@ -71,6 +71,8 @@ export default function Login({ mode }: { mode: SignMode }) {
           },
         });
         if (googleButton.current) {
+          // Clear first: React runs this effect twice in development, and each run adds a button.
+          googleButton.current.replaceChildren();
           google.accounts.id.renderButton(googleButton.current, { theme: "outline", size: "large", width: 320 });
         }
       },

@@ -175,7 +175,9 @@ export const api = {
   me: () => get<User>("/auth/me"),
   logout: () => request<void>("POST", "/auth/logout"),
   /** No number means "add me to the member directory". */
-  chooseMember: (memberId?: number) => request<User>("POST", "/auth/member", {}, { member_id: memberId ?? null }),
+  /** `replace` switches an account that already has a number (every sign-up offers this). */
+  chooseMember: (memberId?: number, replace = false) =>
+    request<User>("POST", "/auth/member", {}, { member_id: memberId ?? null, replace }),
 
   // ---- manager: people and audit
   users: (role?: Role) => get<User[]>("/users", { role }),

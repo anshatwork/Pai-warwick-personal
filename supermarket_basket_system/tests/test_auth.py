@@ -247,3 +247,17 @@ def test_mock_sign_in_for_each_role(app):
         auth.mock_sign_in("customer", 999)
     with pytest.raises(ValueError):
         auth.mock_sign_in("customer")
+
+
+def test_switching_member_number_on_sign_up(app):
+    auth = AuthService(UserRepository(app.db), ConsoleMailer())
+    other = auth.choose_member(new_shopper(auth, "other@mail.test"), 2)
+    user = auth.choose_member(new_shopper(auth, "me@mail.test"), 1)
+    assert auth.choose_member(user, 1, replace=True)["member_id"] == 1            # keep: no change
+    with pytest.raises(RecordConflictError):                                   # taken by a real account
+        auth.choose_member(user, other["member_id"], replace=True)
+    assert auth.users.get_user(user["user_id"])["member_id"] == 1              # rolled back, still 1
+    assert auth.choose_member(user, 3, replace=True)["member_id"] == 3
+    new = auth.choose_member(auth.users.get_user(user["user_id"]), None, replace=True)
+    assert new["member_id"] == 4                                               # a fresh number
+    assert auth.users.audit_entries(1)[0]["action"] == "CHANGE_MEMBER"

@@ -223,6 +223,7 @@ class AuthConfig(BaseModel):
 
 class MemberChoice(BaseModel):
     member_id: int | None = Field(None, ge=1, description="existing member number; leave out for a new one")
+    replace: bool = Field(False, description="switch from the account's current member number")
 
 
 class MemberOption(BaseModel):

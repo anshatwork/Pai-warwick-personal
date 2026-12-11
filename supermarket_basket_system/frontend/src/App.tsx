@@ -22,17 +22,21 @@ export default function App() {
   const role = auth.status === "signed-in" ? auth.user.role : null;
   // A page the role cannot use (e.g. a customer following a dashboard link) goes to that role's home page.
   // Signed in already? The log-in and sign-up pages forward to the role's home page too.
-  const allowed = role !== null && (page === "home" || pagesFor(role).some((p) => p.id === page));
+  const allowed =
+    role !== null &&
+    (page === "home" || (page === "member" && role === "customer") || pagesFor(role).some((p) => p.id === page));
 
   useEffect(() => {
-    if (role && !allowed) navigate(homeFor(role));
-  }, [role, allowed]);
+    // Signing up as a shopper (email or Google) always continues to the member-number page;
+    // logging in goes to the role's home page.
+    if (role && !allowed) navigate(page === "signup" && role === "customer" ? "member" : homeFor(role));
+  }, [role, allowed, page]);
 
   if (page === "home") return <Landing />;
   if (auth.status === "loading") return <p className="muted" style={{ padding: 24 }}>Checking your sign-in…</p>;
   if (auth.status === "signed-out") return <Login mode={page === "signup" ? "signup" : "signin"} />;
   if (!allowed) return null;
-  if (auth.user.role === "customer" && auth.user.member_id === null) return <ChooseMember />;
+  if (auth.user.role === "customer" && (auth.user.member_id === null || page === "member")) return <ChooseMember />;
 
   return (
     <div className="shell">

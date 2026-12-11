@@ -19,12 +19,17 @@ export const homeFor = (role: Role): PageId => pagesFor(role)[0].id;
 
 /** Pages anyone can open; signing in and signing up are separate. */
 export const PUBLIC_PAGES = ["home", "login", "signup"] as const;
-export type PageId = (typeof PAGES)[number]["id"] | (typeof PUBLIC_PAGES)[number];
+/** The member-number page: where every customer sign-up lands. Not in the tab bar. */
+export const ACCOUNT_PAGES = ["member"] as const;
+export type PageId =
+  | (typeof PAGES)[number]["id"]
+  | (typeof PUBLIC_PAGES)[number]
+  | (typeof ACCOUNT_PAGES)[number];
 
 export type Route = { page: PageId; params: URLSearchParams };
 
 const isKnown = (path: string) =>
-  PAGES.some((p) => p.id === path) || (PUBLIC_PAGES as readonly string[]).includes(path);
+  PAGES.some((p) => p.id === path) || ([...PUBLIC_PAGES, ...ACCOUNT_PAGES] as readonly string[]).includes(path);
 
 /** The page named by a hash, or null for an address that names no page (e.g. a typo like #/mez). */
 const pathOf = (hash: string) => hash.replace(/^#\/?/, "").split("?")[0];

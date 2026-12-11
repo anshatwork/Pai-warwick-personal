@@ -99,9 +99,9 @@ def me(user: dict = Depends(current_user)) -> dict:
 @router.post("/member", response_model=User)
 def choose_member(body: MemberChoice, user: dict = Depends(current_user),
                   auth: AuthService = Depends(get_auth)) -> dict:
-    """A new shopper claims an existing member number, or gets a new one."""
+    """Claim an existing member number or get a new one; with replace, switch numbers."""
     try:
-        return auth.choose_member(user, body.member_id)
+        return auth.choose_member(user, body.member_id, body.replace)
     except RecordNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
     except RecordConflictError as exc:

@@ -146,3 +146,10 @@ def test_demo_member_list(client, monkeypatch):
     assert taken == {1: False, 2: True, 3: False}
     free = [m["member_id"] for m in anon.get("/api/auth/members", params={"free": "true"}).json()]
     assert free == [1, 3]
+
+
+def test_member_route_replace(client):
+    config = client.app.dependency_overrides[get_config]()
+    me = client_for(config, role="customer")                 # sign_in_as gives the customer a member number
+    assert me.post("/api/auth/member", json={"member_id": 1}).status_code == 409          # without replace
+    assert me.post("/api/auth/member", json={"member_id": 1, "replace": True}).json()["member_id"] == 1

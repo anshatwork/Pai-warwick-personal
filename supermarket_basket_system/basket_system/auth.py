@@ -208,26 +208,32 @@ class AuthService:
         return self._sign_in(email)
 
     # ---- choosing a member number (customer, once) ---------------------------
-    def choose_member(self, user: dict, member_id: int | None = None) -> dict:
+    def choose_member(self, user: dict, member_id: int | None = None, replace: bool = False) -> dict:
         """Claim ``member_id``, or with None add a new member to the directory.
 
         Nothing proves a shopper owns an existing number (the data has no
-        emails), so a claim is allowed once per account, only for a number with
-        no real account behind it, and is audited; a manager can unlink it.
+        emails), so a claim is only for a number with no real account behind
+        it, and is audited; a manager can unlink it. Every sign-up shows the
+        choice again, so an account that has a number may switch with
+        ``replace`` (a demo convenience; a real shop would ask for proof).
         """
         if user["role"] != "customer":
             raise RecordConflictError("Only customer accounts have a member number")
-        if user["member_id"] is not None:
+        current = user["member_id"]
+        if current is not None and not replace:
             raise RecordConflictError("This account already has a member number")
+        if current is not None and member_id == current:
+            return user  # "keep my number"
         new = member_id is None
         if new:
             member_id = self.users.next_member_id()
         elif not self.users.member_exists(member_id):
             raise RecordNotFoundError(f"There is no member {member_id}")
-        self.users.link_member(user["user_id"], member_id, synthetic_email(member_id))
+        self.users.link_member(user["user_id"], member_id, synthetic_email(member_id), replace=current is not None)
         self.users.add_member(member_id)
-        self.users.add_audit(self.now(), user["user_id"], "NEW_MEMBER" if new else "CLAIM_MEMBER",
-                             f"member={member_id}")
+        action = "CHANGE_MEMBER" if current is not None else "NEW_MEMBER" if new else "CLAIM_MEMBER"
+        self.users.add_audit(self.now(), user["user_id"], action,
+                             f"member={member_id}" + (f" (was {current})" if current is not None else ""))
         return self.users.get_user(user["user_id"])
 
     # ---- account management (manager) ---------------------------------------
