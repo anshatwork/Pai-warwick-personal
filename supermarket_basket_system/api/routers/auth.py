@@ -1,13 +1,13 @@
 """Sign-in routes: email one-time code, Google, current user, sign-out."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from basket_system.auth import AuthError, AuthService, NoAccountError, RateLimitedError
 from basket_system.google_auth import verify_id_token
 from basket_system.repository import RecordConflictError, RecordNotFoundError
 
 from ..auth import bearer_token, current_user, get_auth
-from ..schemas import AuthConfig, CodeIn, EmailIn, GoogleIn, MemberChoice, MockIn, SessionOut, User
+from ..schemas import AuthConfig, CodeIn, EmailIn, GoogleIn, MemberChoice, MemberOption, MockIn, SessionOut, User
 from ..settings import google_client_id, mock_login_enabled
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -63,6 +63,17 @@ def google(body: GoogleIn, auth: AuthService = Depends(get_auth), verify=Depends
         raise HTTPException(404, str(exc)) from exc
     except AuthError as exc:
         raise HTTPException(401, str(exc)) from exc
+
+
+@router.get("/members", response_model=list[MemberOption])
+def members(q: str = Query("", pattern=r"^\d{0,9}$", description="member numbers starting with these digits"),
+            limit: int = Query(30, ge=1, le=100), free: bool = False,
+            auth: AuthService = Depends(get_auth)) -> list[dict]:
+    """The member numbers in the data, for the demo pickers. 404 unless BASKET_MOCK_LOGIN=1,
+    so a real server does not list its members to anyone who asks."""
+    if not mock_login_enabled():
+        raise HTTPException(404, "Demo member list is turned off on this server")
+    return auth.users.list_members(q, limit, free)
 
 
 @router.post("/mock", response_model=SessionOut)

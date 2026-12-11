@@ -140,7 +140,10 @@ and offers sign-up; signing up with an existing account just logs in. A new shop
 (`POST /auth/member`): an existing unclaimed one, or a new one. After that, role and member number are remembered.
 
 **Demo sign-in:** with `BASKET_MOCK_LOGIN=1`, the log-in page adds buttons to sign in as a manager, as staff, or as the
-customer for any member number, with no email (`POST /auth/mock`). Never turn it on for a real server.
+customer for any member number, with no email (`POST /auth/mock`). The member box suggests the real member numbers from
+the CSV as you type ("1800 · 4 baskets"; `GET /auth/members?q=18`), and so does the "choose your member number" step
+(numbers a real account holds are hidden there). Never turn demo mode on for a real server: it lists members to anyone.
+Restart the API after changing `.env`.
 
 **Setting up email and Google sign-in:** copy `.env.example` to `.env` (ignored by Git), fill it in and start the API with
 `uvicorn api.main:app --env-file .env`. The command-line tools do not read `.env`.
