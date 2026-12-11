@@ -51,6 +51,14 @@ the exact day they happened. Review and correct anything that does not match wha
 - **Dataset members get `member<ID>@example.com`** (`user seed-customers`). The domain is reserved (RFC 2606), so a code can
   never reach a real person by accident.
 
+- **Rejected rows are quarantined, not just counted** (`rejected_rows`, rebuilt on each import). A manager fixes a row by
+  re-entering typed values (member >= 1, ISO date, item), which go through the normal add-line path. Re-parsing the corrected
+  text with the importer was rejected: its day-first fallback would read `2015-03-01` as 3 January.
+- **Near-duplicate item names are suggestions only.** On `Supermarket_dataset_PAI.csv` (run 2026-12-11): 0 rejected rows and no
+  name pairs at similarity >= 0.85 (difflib ratio, 0.075 s for 167 names). At 0.75-0.85 every match was a different product
+  (`bottled beer` / `bottled water`, `curd cheese` / `hard cheese`), so names are never merged automatically; the default
+  threshold is 0.85 and a manager confirms each merge.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.

@@ -12,7 +12,7 @@ from basket_system import __version__
 
 from . import errors
 from .auth import as_staff
-from .routers import admin, algorithms, analytics, auth, charts, edits, exports, health, records, users
+from .routers import admin, algorithms, analytics, auth, charts, data_fixes, edits, exports, health, records, users
 from .settings import cors_origins
 
 
@@ -37,6 +37,7 @@ def create_app(allowed_origins: list[str] | None = None) -> FastAPI:
     app.include_router(algorithms.router, prefix="/api", dependencies=staff)
     app.include_router(exports.router, prefix="/api", dependencies=staff)
     app.include_router(charts.router, prefix="/api", dependencies=staff)
+    app.include_router(data_fixes.router, prefix="/api")  # before edits: /items/merge vs PATCH /items/{item:path}
     app.include_router(edits.router, prefix="/api")
     app.include_router(admin.router, prefix="/api")
     return app

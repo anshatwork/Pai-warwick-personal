@@ -301,6 +301,68 @@ class BasketRepository:
             raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
         self.logger.action(f"DELETE basket tx={transaction_id}")
 
+    # =====================================================================
+    # DATA FIXES: rejected rows and item merges (manager)
+    # =====================================================================
+    def rejected_rows(self, status: str | None = "open", limit: int = 200, offset: int = 0) -> list[dict]:
+        sql, params = "SELECT * FROM rejected_rows", []
+        if status:
+            sql, params = sql + " WHERE status = ?", [status]
+        sql += " ORDER BY line_no LIMIT ? OFFSET ?"
+        return [dict(r) for r in self.conn.execute(sql, [*params, int(limit), int(offset)])]
+
+    def rejected_counts(self) -> dict[str, int]:
+        counts = {"open": 0, "fixed": 0, "discarded": 0}
+        counts.update({r[0]: r[1] for r in self.conn.execute(
+            "SELECT status, COUNT(*) FROM rejected_rows GROUP BY status")})
+        return counts
+
+    def get_rejected(self, row_id: int) -> dict:
+        row = self.conn.execute("SELECT * FROM rejected_rows WHERE row_id = ?", (int(row_id),)).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"No rejected row with row_id={row_id}")
+        return dict(row)
+
+    def resolve_rejected(self, row_id: int, status: str, resolved_at: str, resolved_by: int | None = None,
+                         transaction_id: int | None = None) -> None:
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE rejected_rows SET status = ?, transaction_id = ?, resolved_by = ?, resolved_at = ? "
+                "WHERE row_id = ? AND status = 'open'",
+                (status, transaction_id, resolved_by, resolved_at, int(row_id)))
+        if cur.rowcount == 0:
+            raise RecordConflictError(f"Rejected row {row_id} is already resolved or does not exist")
+
+    def item_usage(self) -> dict[str, int]:
+        """item name -> number of baskets containing it (0 for unused names)."""
+        return {r[0]: r[1] for r in self.conn.execute(
+            "SELECT i.item_name, COUNT(bi.transaction_id) FROM items i "
+            "LEFT JOIN basket_items bi ON bi.item_id = i.item_id GROUP BY i.item_id")}
+
+    def merge_items(self, source: str, target: str) -> int:
+        """Move every line of ``source`` onto ``target`` and delete ``source``.
+
+        A basket holding both keeps one ``target`` line with the quantities
+        added. Runs in one transaction. Returns the number of lines moved.
+        O(L) in the number of source lines, each an indexed upsert.
+        """
+        source_id, target_id = self._item_id(source), self._item_id(target)
+        if source_id == target_id:
+            raise ValueError("Pick two different items to merge")
+        with self.conn:
+            moved = self.conn.execute("SELECT COUNT(*) FROM basket_items WHERE item_id = ?",
+                                      (source_id,)).fetchone()[0]
+            self.conn.execute(
+                "INSERT INTO basket_items(transaction_id, item_id, quantity) "
+                # "AND true": SQLite needs a WHERE before ON CONFLICT in INSERT ... SELECT, or it misreads ON.
+                "SELECT transaction_id, ?, quantity FROM basket_items WHERE item_id = ? AND true "
+                "ON CONFLICT(transaction_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity",
+                (target_id, source_id))
+            self.conn.execute("DELETE FROM basket_items WHERE item_id = ?", (source_id,))
+            self.conn.execute("DELETE FROM items WHERE item_id = ?", (source_id,))
+        self.logger.action(f"MERGE item '{source}' -> '{target}' ({moved} lines)")
+        return int(moved)
+
 
 class UserRepository:
     """SQL for accounts, sign-in codes, sessions and the audit log.

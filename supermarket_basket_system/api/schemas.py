@@ -226,3 +226,46 @@ class AuditEntry(BaseModel):
     email: str | None
     action: str
     detail: str
+
+
+# ---- data fixes (manager) ------------------------------------------------------
+class RejectedRow(BaseModel):
+    row_id: int
+    line_no: int
+    member_raw: str
+    date_raw: str
+    item_raw: str
+    reason: str
+    status: Literal["open", "fixed", "discarded"]
+    transaction_id: int | None
+    resolved_by: int | None
+    resolved_at: str | None
+
+
+class RejectedSummary(BaseModel):
+    counts: dict[str, int]
+    rows: list[RejectedRow]
+
+
+class RejectedFix(NewBasketItem):
+    """Corrected values for a rejected row (same rules as adding a line)."""
+
+
+class SimilarItems(BaseModel):
+    item_a: str
+    item_b: str
+    similarity: float
+    baskets_a: int
+    baskets_b: int
+    suggested_target: str
+
+
+class ItemMerge(BaseModel):
+    source: str = Field(min_length=1, max_length=100)
+    target: str = Field(min_length=1, max_length=100)
+
+
+class MergeResult(BaseModel):
+    source: str
+    target: str
+    lines_moved: int

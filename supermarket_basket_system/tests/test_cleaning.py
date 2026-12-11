@@ -37,3 +37,13 @@ def test_to_baskets(raw_df):
     clean, _ = DataCleaner().clean(raw_df)
     baskets = DataCleaner.to_baskets(clean)
     assert baskets["1_2015-01-02"] == {"bread", "butter", "jam"}
+
+
+def test_rejected_rows_are_kept_with_line_number_and_reason(raw_df):
+    from basket_system.data_cleaner import DataCleaner
+    cleaner = DataCleaner()
+    cleaner.clean(raw_df)
+    rows = cleaner.rejected.set_index("line_no")
+    assert list(rows.index) == [12, 13]                     # CSV lines: header is line 1
+    assert rows.loc[12, "reason"] == "missing value" and rows.loc[12, "item_raw"] == "eggs"
+    assert rows.loc[13, "reason"] == "date could not be read" and rows.loc[13, "date_raw"] == "99-99-2015"

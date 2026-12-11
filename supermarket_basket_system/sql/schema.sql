@@ -100,3 +100,20 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail         TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
+
+-- Rows the cleaner rejected on the last import, kept for a manager to repair
+-- (status 'fixed', with the basket it went into) or discard. Rebuilt on every
+-- import, like the basket tables, because it describes the current CSV.
+CREATE TABLE IF NOT EXISTS rejected_rows (
+    row_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    line_no        INTEGER NOT NULL,
+    member_raw     TEXT    NOT NULL,
+    date_raw       TEXT    NOT NULL,
+    item_raw       TEXT    NOT NULL,
+    reason         TEXT    NOT NULL,
+    status         TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'fixed', 'discarded')),
+    transaction_id INTEGER,
+    resolved_by    INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    resolved_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_rejected_status ON rejected_rows(status);
