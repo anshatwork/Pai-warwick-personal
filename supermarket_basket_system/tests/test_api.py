@@ -125,6 +125,10 @@ def test_recommendations_and_missing_items_param(client):
     by_confidence = client.get("/api/recommendations", params={"items": ["milk"], "by": "confidence"}).json()
     assert by_confidence[0]["score"] == 0.5
     assert client.get("/api/recommendations").status_code == 422
+    # Two items: exact answer from the 3 baskets holding both bread and butter (milk in 1, jam in 1).
+    both = client.get("/api/recommendations", params={"items": ["bread", "butter"], "by": "count"}).json()
+    assert {r["item"] for r in both} == {"milk", "jam"} and all(r["method"] == "exact" for r in both)
+    assert {r["item"]: r["excess"] for r in both} == {"jam": 0.25, "milk": -0.5}   # 1 - 3*(1/4), 1 - 3*(2/4)
 
 
 def test_top_pairs_and_pair_check(client):

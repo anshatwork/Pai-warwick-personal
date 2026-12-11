@@ -64,9 +64,11 @@ class BasketIndex:
                 break
         return result
 
-    def recommend(self, seeds: Iterable[str], k: int = 5) -> list[tuple[str, int, float, float, float]]:
-        """Items most often found *with all the seeds together*, ranked by how
-        many more of those baskets hold them than chance predicts.
+    def recommend(self, seeds: Iterable[str], k: int = 5,
+                  by: str = "excess") -> list[tuple[str, int, float, float, float]]:
+        """Items most often found *with all the seeds together*, ranked by
+        ``by``: 'excess' (default; how many more of those baskets hold them
+        than chance predicts), 'count', 'confidence' or 'lift'.
 
         Returns (item, co_baskets, confidence, lift, excess) where, with
         H = baskets holding every seed:
@@ -88,6 +90,13 @@ class BasketIndex:
         def excess(item: str) -> float:
             return counts[item] - h * self.baskets_with(item) / n
 
-        ranked = TopKHeap.top_k(((excess(c), c) for c in counts), k)
-        return [(c, counts[c], counts[c] / h, (counts[c] / h) / (self.baskets_with(c) / n), score)
-                for c, score in ranked]
+        def lift(item: str) -> float:
+            return (counts[item] / h) / (self.baskets_with(item) / n)
+
+        # confidence = count / h with h fixed, so it ranks exactly like count.
+        score = {"excess": excess, "lift": lift, "count": counts.__getitem__,
+                 "confidence": lambda c: counts[c] / h}.get(by)
+        if score is None:
+            raise ValueError(f"by must be one of count, confidence, lift, excess, not {by!r}")
+        ranked = TopKHeap.top_k(((score(c), c) for c in counts), k)
+        return [(c, counts[c], counts[c] / h, lift(c), excess(c)) for c, _ in ranked]

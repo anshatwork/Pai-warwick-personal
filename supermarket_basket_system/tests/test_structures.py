@@ -159,3 +159,18 @@ def test_exact_recommendation_differs_from_pairwise_average():
     graph = ItemCooccurrenceGraph.from_baskets(baskets)
     assert graph.recommend(["a", "b"], k=1)[0].item == "c"        # pairwise average is misled
     assert BasketIndex.from_baskets(dict(enumerate(baskets))).recommend(["a", "b"], k=1)[0][0] == "d"
+
+
+def test_exact_recommendation_honours_the_ranking():
+    """With a and b together (4 baskets), x is in 3 of them but in 9 of 10 baskets overall;
+    y is in 1 of them but in 1 of 10 overall. count/confidence pick x, lift/excess pick y.
+    (Regression: the exact version once ignored `by`, so the API's ranking option did nothing.)"""
+    from basket_system.structures import BasketIndex
+    baskets = [{"a", "b", "x"}] * 3 + [{"a", "b", "y"}] + [{"x"}] * 6
+    index = BasketIndex.from_baskets(dict(enumerate(baskets)))
+    assert [index.recommend(["a", "b"], k=1, by=by)[0][0] for by in ("count", "confidence", "lift", "excess")] == [
+        "x", "x", "y", "y"]
+    x = index.recommend(["a", "b"], by="count")[0]
+    assert x[3] == pytest.approx(0.75 / 0.9) and x[4] == pytest.approx(3 - 4 * 0.9)   # lift, excess
+    with pytest.raises(ValueError):
+        index.recommend(["a", "b"], by="popularity")
