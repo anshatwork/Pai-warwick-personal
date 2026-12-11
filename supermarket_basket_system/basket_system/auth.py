@@ -48,6 +48,10 @@ class RateLimitedError(AuthError):
     pass
 
 
+class NoAccountError(AuthError):
+    """Signing in (not up) with an email that has no account."""
+
+
 def has_role(user_role: str, needed: str) -> bool:
     return _RANK[user_role] >= _RANK[needed]
 
@@ -111,7 +115,7 @@ class AuthService:
                          f"Your sign-in code is {code}. It expires in 10 minutes.\n"
                          "If you did not ask for it, ignore this email.")
 
-    def verify_code(self, email: str, code: str) -> Session:
+    def verify_code(self, email: str, code: str, create: bool = False) -> Session:
         email = normalise_email(email)
         stored = self.users.get_otp(email)
         wrong = AuthError("That code is wrong or has expired. Ask for a new one.")
@@ -120,19 +124,29 @@ class AuthService:
         if not hmac.compare_digest(stored["code_hash"], _hash(stored["salt"] + (code or "").strip())):
             self.users.count_otp_attempt(email)
             raise wrong
+        self._check_can_sign_in(email, create)  # before using the code up, so it still works for sign-up
         self.users.delete_otp(email)  # a code works once
-        return self._sign_in(email)
+        return self._sign_in(email, create=create)
 
     # ---- Google -------------------------------------------------------------
-    def sign_in_with_google(self, claims: dict) -> Session:
+    def sign_in_with_google(self, claims: dict, create: bool = False) -> Session:
         """``claims`` come from a Google ID token already checked by
         ``google.verify_id_token`` (signature, audience, expiry)."""
         if str(claims.get("email_verified")).lower() != "true":
             raise AuthError("Google has not verified this email address")
-        return self._sign_in(normalise_email(claims.get("email", "")), claims.get("name"))
+        return self._sign_in(normalise_email(claims.get("email", "")), claims.get("name"), create)
 
     # ---- sessions -------------------------------------------------------------
-    def _sign_in(self, email: str, name: str | None = None) -> Session:
+    def _check_can_sign_in(self, email: str, create: bool) -> None:
+        if not create and email not in self.manager_emails and self.users.find_user_by_email(email) is None:
+            raise NoAccountError("There is no account for this email yet. Sign up first.")
+
+    def _sign_in(self, email: str, name: str | None = None, create: bool = False) -> Session:
+        """The one path every sign-in method ends in, so the role check is the
+        same for codes, Google and the CLI: the role stored on the account, or
+        manager for a BASKET_MANAGER_EMAILS address. ``create`` is True for
+        sign-up; signing up with an existing account just signs in."""
+        self._check_can_sign_in(email, create)
         user = self.users.find_user_by_email(email)
         if user is None:
             role = "manager" if email in self.manager_emails else "customer"
@@ -154,6 +168,36 @@ class AuthService:
 
     def sign_out(self, token: str) -> None:
         self.users.delete_session(_hash(token))
+
+    # ---- demo sign-in (BASKET_MOCK_LOGIN=1 only) ----------------------------
+    MOCK_STAFF_EMAILS = {"manager": "mock-manager@example.com", "staff": "mock-staff@example.com"}
+
+    def mock_sign_in(self, role: str, member_id: int | None = None) -> Session:
+        """Sign in as a demo manager or staff member, or as the customer for
+        any existing member number, with no email. Only for a local demo:
+        the API refuses it unless BASKET_MOCK_LOGIN=1."""
+        if role in self.MOCK_STAFF_EMAILS:
+            email = self.MOCK_STAFF_EMAILS[role]
+            user = self.users.find_user_by_email(email)
+            if user is None:
+                self.add_user(email, role, display_name=f"Demo {role}")
+            elif user["role"] != role:
+                self.users.update_user(user["user_id"], role=role)
+        elif role == "customer":
+            if member_id is None:
+                raise ValueError("Pick a member number")
+            if not self.users.member_exists(member_id):
+                raise RecordNotFoundError(f"There is no member {member_id}")
+            user = self.users.find_user_by_member(member_id)
+            if user is None:
+                self.add_user(synthetic_email(member_id), "customer", member_id=member_id)
+                user = self.users.find_user_by_member(member_id)
+            email = user["email"]
+        else:
+            raise ValueError(f"role must be one of {', '.join(ROLES)}")
+        session = self._sign_in(email)
+        self.users.add_audit(self.now(), session.user["user_id"], "MOCK_SIGN_IN", f"role={role} member={member_id}")
+        return session
 
     def issue_session(self, email: str) -> Session:
         """For the CLI only: a session for an existing account, no code needed

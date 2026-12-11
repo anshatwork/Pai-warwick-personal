@@ -17,13 +17,15 @@ export const PAGES = [
 export const pagesFor = (role: Role) => PAGES.filter((p) => (p.roles as readonly Role[]).includes(role));
 export const homeFor = (role: Role): PageId => pagesFor(role)[0].id;
 
-export type PageId = (typeof PAGES)[number]["id"] | "home";
+/** Pages anyone can open; signing in and signing up are separate. */
+export const PUBLIC_PAGES = ["home", "login", "signup"] as const;
+export type PageId = (typeof PAGES)[number]["id"] | (typeof PUBLIC_PAGES)[number];
 
 export type Route = { page: PageId; params: URLSearchParams };
 
 function parse(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
-  const known = PAGES.some((p) => p.id === path);
+  const known = PAGES.some((p) => p.id === path) || (PUBLIC_PAGES as readonly string[]).includes(path);
   return { page: known ? (path as PageId) : "home", params: new URLSearchParams(query) };
 }
 

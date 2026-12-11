@@ -96,6 +96,12 @@ the exact day they happened. Review and correct anything that does not match wha
 - **Secrets go in `.env`, loaded by uvicorn's `--env-file`.** No loading code of our own, and tests never pick up real SMTP
   settings by accident.
 
+- **Log in and sign up are separate**, but forgiving: signing up with an existing account just logs in, and a log-in that
+  finds no account leaves the emailed code unused so it can be used to sign up. Found while testing: the first version spent
+  the code before saying "no account", which would have forced a second email.
+- **Demo sign-in behind `BASKET_MOCK_LOGIN=1`**, off by default, so a server someone forgets to configure is not open to
+  anyone choosing to be a manager.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.

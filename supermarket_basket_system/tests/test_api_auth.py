@@ -31,7 +31,11 @@ def test_email_code_flow_and_logout(tmp_path):
     wrong_code = f"{(int(code_in(client)) + 1) % 10**6:06d}"
     wrong = client.post("/api/auth/otp/verify", json={"email": "shopper@mail.test", "code": wrong_code})
     assert wrong.status_code == 401
-    session = client.post("/api/auth/otp/verify", json={"email": "shopper@mail.test", "code": code_in(client)}).json()
+    code = code_in(client)
+    no_account = client.post("/api/auth/otp/verify", json={"email": "shopper@mail.test", "code": code})
+    assert no_account.status_code == 404 and "Sign up" in no_account.json()["error"]["message"]
+    session = client.post("/api/auth/otp/verify",
+                          json={"email": "shopper@mail.test", "code": code, "mode": "signup"}).json()
     headers = {"Authorization": f"Bearer {session['token']}"}
     assert client.get("/api/auth/me", headers=headers).json()["role"] == "customer"
     assert client.post("/api/auth/logout", headers=headers).status_code == 204
@@ -85,10 +89,11 @@ def test_google_route(tmp_path, monkeypatch):
     client = client_for(make_config(tmp_path), role=None)
     assert client.post("/api/auth/google", json={"id_token": "x" * 20}).status_code == 404  # not configured
     monkeypatch.setenv("BASKET_GOOGLE_CLIENT_ID", "cid")
-    assert client.get("/api/auth/config").json() == {"email_code": True, "google_client_id": "cid"}
+    assert client.get("/api/auth/config").json() == {"email_code": True, "google_client_id": "cid", "mock_login": False}
     client.app.dependency_overrides[get_google_verifier] = lambda: (
         lambda token, cid: {"email": "g@mail.test", "email_verified": "true", "name": "G"})
-    body = client.post("/api/auth/google", json={"id_token": "x" * 20}).json()
+    assert client.post("/api/auth/google", json={"id_token": "x" * 20}).status_code == 404   # no account yet
+    body = client.post("/api/auth/google", json={"id_token": "x" * 20, "mode": "signup"}).json()
     assert body["user"]["email"] == "g@mail.test" and body["user"]["display_name"] == "G"
 
 
@@ -96,7 +101,8 @@ def test_choose_member_route(client):
     config = client.app.dependency_overrides[get_config]()
     shopper = client_for(config, role=None)
     shopper.post("/api/auth/otp/request", json={"email": "s@mail.test"})
-    session = shopper.post("/api/auth/otp/verify", json={"email": "s@mail.test", "code": code_in(shopper)}).json()
+    session = shopper.post("/api/auth/otp/verify",
+                           json={"email": "s@mail.test", "code": code_in(shopper), "mode": "signup"}).json()
     shopper.headers["Authorization"] = f"Bearer {session['token']}"
     assert shopper.get("/api/me/deals").status_code == 404                   # no member yet
     assert shopper.post("/api/auth/member", json={"member_id": 999}).status_code == 404
@@ -104,3 +110,19 @@ def test_choose_member_route(client):
     assert shopper.post("/api/auth/member", json={}).status_code == 409      # already chosen
     assert shopper.get("/api/me/profile").json()["baskets"] == 2
     assert client.post("/api/auth/member", json={}).status_code == 409       # managers have none
+
+
+
+def test_mock_sign_in_is_off_unless_enabled(client, monkeypatch):
+    anon = client_for(client.app.dependency_overrides[get_config](), role=None)
+    assert anon.post("/api/auth/mock", json={"role": "manager"}).status_code == 404
+    monkeypatch.setenv("BASKET_MOCK_LOGIN", "1")
+    assert anon.get("/api/auth/config").json()["mock_login"] is True
+    manager = anon.post("/api/auth/mock", json={"role": "manager"}).json()
+    assert manager["user"]["role"] == "manager"
+    assert anon.get("/api/users", headers={"Authorization": f"Bearer {manager['token']}"}).status_code == 200
+    member = anon.post("/api/auth/mock", json={"role": "customer", "member_id": 2}).json()
+    assert member["user"]["member_id"] == 2
+    assert anon.post("/api/auth/mock", json={"role": "customer", "member_id": 999}).status_code == 404
+    assert anon.post("/api/auth/mock", json={"role": "customer"}).status_code == 422
+    assert anon.post("/api/auth/mock", json={"role": "admin"}).status_code == 422

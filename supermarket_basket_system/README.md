@@ -89,7 +89,12 @@ python main.py user seed-customers                       # member<ID>@example.co
 python main.py user token you@example.org                # a session token for scripts and curl
 ```
 
-A new shopper picks a member number once (`POST /auth/member`): an existing unclaimed one, or a new one.
+**Log in** and **Sign up** are separate pages on the landing page. Logging in with an email that has no account says so
+and offers sign-up; signing up with an existing account just logs in. A new shopper picks a member number once
+(`POST /auth/member`): an existing unclaimed one, or a new one. After that, role and member number are remembered.
+
+**Demo sign-in:** with `BASKET_MOCK_LOGIN=1`, the log-in page adds buttons to sign in as a manager, as staff, or as the
+customer for any member number, with no email (`POST /auth/mock`). Never turn it on for a real server.
 
 **Setting up email and Google sign-in:** copy `.env.example` to `.env` (ignored by Git), fill it in and start the API with
 `uvicorn api.main:app --env-file .env`. The command-line tools do not read `.env`.

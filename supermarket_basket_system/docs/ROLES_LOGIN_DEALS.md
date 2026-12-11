@@ -52,6 +52,14 @@ sessions. They expire after 7 days (`BASKET_SESSION_DAYS`) and `POST /api/auth/l
 sign-in with the same address reach the same account; Google must report the address as verified. A disabled account
 cannot sign in. Staff and manager accounts are created by a manager (or the bootstrap list), never by signing up.
 
+**Log in vs sign up.** Both the emailed code and Google take a `mode`. *Log in* refuses an email with no account (404,
+"sign up first") and keeps the code valid so the same code can be used to sign up; *sign up* creates a customer, or
+just logs in if the account exists. The role always comes from the stored account (or `BASKET_MANAGER_EMAILS`) through one
+shared function, so codes and Google can never disagree about who is a manager.
+
+**Demo sign-in** (`BASKET_MOCK_LOGIN=1` only): `mock-manager@example.com`, `mock-staff@example.com`, or the customer
+account for any existing member number, created on first use and audited as `MOCK_SIGN_IN`.
+
 **Choosing a member number.** An unknown email becomes a customer with no member number, and is asked once to either:
 
 * **claim an existing number** that no real account holds (the unused `member<ID>@example.com` placeholder is removed), or

@@ -167,3 +167,12 @@
   border-color: var(--ink);
   color: var(--panel);
 }
+
+.login-switch {
+  margin: 0;
+  text-align: center;
+}
+
+.demo-login {
+  border-style: dashed;
+}

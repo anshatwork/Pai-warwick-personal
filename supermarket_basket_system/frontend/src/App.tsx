@@ -21,6 +21,7 @@ export default function App() {
   const auth = useAuth();
   const role = auth.status === "signed-in" ? auth.user.role : null;
   // A page the role cannot use (e.g. a customer following a dashboard link) goes to that role's home page.
+  // Signed in already? The log-in and sign-up pages forward to the role's home page too.
   const allowed = role !== null && (page === "home" || pagesFor(role).some((p) => p.id === page));
 
   useEffect(() => {
@@ -29,7 +30,7 @@ export default function App() {
 
   if (page === "home") return <Landing />;
   if (auth.status === "loading") return <p className="muted" style={{ padding: 24 }}>Checking your sign-in…</p>;
-  if (auth.status === "signed-out") return <Login />;
+  if (auth.status === "signed-out") return <Login mode={page === "signup" ? "signup" : "signin"} />;
   if (!allowed) return null;
   if (auth.user.role === "customer" && auth.user.member_id === null) return <ChooseMember />;
 

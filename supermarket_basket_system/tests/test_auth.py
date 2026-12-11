@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from basket_system.auth import AuthError, AuthService, RateLimitedError, has_role, synthetic_email
+from basket_system.auth import AuthError, AuthService, NoAccountError, RateLimitedError, has_role, synthetic_email
 from basket_system.database import DatabaseManager
 from basket_system.google_auth import check_claims
 from basket_system.mailer import ConsoleMailer
@@ -47,7 +47,9 @@ def test_role_order():
 def test_code_signs_in_once_and_unknown_email_becomes_customer(setup):
     auth, mailer, _ = setup
     auth.request_code("  New.Shopper@Mail.test ")
-    session = auth.verify_code("new.shopper@mail.test", last_code(mailer))
+    with pytest.raises(NoAccountError):                       # signing *in* needs an account
+        auth.verify_code("new.shopper@mail.test", last_code(mailer))
+    session = auth.verify_code("new.shopper@mail.test", last_code(mailer), create=True)  # signing up
     assert session.user["role"] == "customer" and session.user["member_id"] is None  # chosen next
     assert auth.user_for_token(session.token)["email"] == "new.shopper@mail.test"
     with pytest.raises(AuthError):  # a code works only once
@@ -97,7 +99,7 @@ def test_resend_is_rate_limited_and_replaces_the_old_code(setup):
 def test_session_expires(setup):
     auth, mailer, clock = setup
     auth.request_code("a@b.test")
-    token = auth.verify_code("a@b.test", last_code(mailer)).token
+    token = auth.verify_code("a@b.test", last_code(mailer), create=True).token
     clock.advance(days=7, seconds=1)
     assert auth.user_for_token(token) is None
 
@@ -150,7 +152,8 @@ def test_google_needs_a_verified_email(setup):
     auth, _, _ = setup
     with pytest.raises(AuthError):
         auth.sign_in_with_google({"email": "a@b.test", "email_verified": "false"})
-    assert auth.sign_in_with_google({"email": "a@b.test", "email_verified": "true"}).user["role"] == "customer"
+    claims = {"email": "a@b.test", "email_verified": "true"}
+    assert auth.sign_in_with_google(claims, create=True).user["role"] == "customer"
 
 
 def test_console_mailer_does_not_silence_the_activity_log(tmp_path):
@@ -176,7 +179,7 @@ def test_console_mailer_does_not_silence_the_activity_log(tmp_path):
 
 
 def new_shopper(auth, email: str) -> dict:
-    return auth.sign_in_with_google({"email": email, "email_verified": "true"}).user
+    return auth.sign_in_with_google({"email": email, "email_verified": "true"}, create=True).user
 
 
 def test_claiming_a_member_replaces_its_placeholder_once(app):
@@ -209,3 +212,38 @@ def test_manager_can_unlink_a_member(app):
     user = auth.choose_member(new_shopper(auth, "one@mail.test"), 1)
     assert auth.update_user(user["user_id"], by=boss["user_id"], member_id=None)["member_id"] is None
     assert auth.update_user(user["user_id"], by=boss["user_id"], display_name="A")["member_id"] is None
+
+
+
+def test_code_and_google_give_the_same_account_and_role(setup):
+    """Both methods end in one sign-in path, so the role comes from the account."""
+    auth, mailer, clock = setup
+    staff = auth.add_user("till@shop.test", "staff")
+    auth.request_code("till@shop.test")
+    by_code = auth.verify_code("till@shop.test", last_code(mailer)).user
+    by_google = auth.sign_in_with_google({"email": "Till@Shop.test", "email_verified": "true"}).user
+    assert by_code["user_id"] == by_google["user_id"] == staff["user_id"] and by_google["role"] == "staff"
+    boss = auth.sign_in_with_google({"email": "boss@shop.test", "email_verified": "true"}).user
+    assert boss["role"] == "manager"                                  # bootstrap list, no sign-up needed
+
+
+def test_signing_in_again_keeps_the_member_choice(app):
+    auth = AuthService(UserRepository(app.db), ConsoleMailer())
+    first = auth.choose_member(new_shopper(auth, "back@mail.test"), 2)
+    again = auth.sign_in_with_google({"email": "back@mail.test", "email_verified": "true"}).user
+    assert again["user_id"] == first["user_id"] and again["member_id"] == 2   # not asked again
+    signup_again = auth.sign_in_with_google({"email": "back@mail.test", "email_verified": "true"}, create=True).user
+    assert signup_again["member_id"] == 2                             # sign-up with an account just signs in
+
+
+def test_mock_sign_in_for_each_role(app):
+    auth = AuthService(UserRepository(app.db), ConsoleMailer())
+    assert auth.mock_sign_in("manager").user["role"] == "manager"
+    assert auth.mock_sign_in("staff").user["role"] == "staff"
+    customer = auth.mock_sign_in("customer", 3).user
+    assert customer["role"] == "customer" and customer["member_id"] == 3
+    assert auth.mock_sign_in("customer", 3).user["user_id"] == customer["user_id"]   # same account next time
+    with pytest.raises(RecordNotFoundError):
+        auth.mock_sign_in("customer", 999)
+    with pytest.raises(ValueError):
+        auth.mock_sign_in("customer")

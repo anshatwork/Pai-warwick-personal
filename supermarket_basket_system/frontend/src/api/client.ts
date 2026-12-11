@@ -13,6 +13,7 @@ import type {
   RejectedSummary,
   Role,
   SessionOut,
+  SignMode,
   SimilarItems,
   User,
   ImportReport,
@@ -160,8 +161,12 @@ export const api = {
   // ---- sign-in
   authConfig: () => get<AuthConfig>("/auth/config"),
   requestCode: (email: string) => request<{ message: string }>("POST", "/auth/otp/request", {}, { email }),
-  verifyCode: (email: string, code: string) => request<SessionOut>("POST", "/auth/otp/verify", {}, { email, code }),
-  google: (idToken: string) => request<SessionOut>("POST", "/auth/google", {}, { id_token: idToken }),
+  verifyCode: (email: string, code: string, mode: SignMode) =>
+    request<SessionOut>("POST", "/auth/otp/verify", {}, { email, code, mode }),
+  google: (idToken: string, mode: SignMode) => request<SessionOut>("POST", "/auth/google", {}, { id_token: idToken, mode }),
+  /** Demo only: the server refuses it unless BASKET_MOCK_LOGIN=1. */
+  mockLogin: (role: Role, memberId?: number) =>
+    request<SessionOut>("POST", "/auth/mock", {}, { role, member_id: memberId ?? null }),
   me: () => get<User>("/auth/me"),
   logout: () => request<void>("POST", "/auth/logout"),
   /** No number means "add me to the member directory". */

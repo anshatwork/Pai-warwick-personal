@@ -180,12 +180,22 @@ class EmailIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
 
 
+SignMode = Literal["signin", "signup"]
+
+
 class CodeIn(EmailIn):
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    mode: SignMode = "signin"
 
 
 class GoogleIn(BaseModel):
     id_token: str = Field(min_length=10, max_length=4096)
+    mode: SignMode = "signin"
+
+
+class MockIn(BaseModel):
+    role: Role
+    member_id: int | None = Field(None, ge=1)
 
 
 class User(BaseModel):
@@ -207,6 +217,7 @@ class SessionOut(BaseModel):
 class AuthConfig(BaseModel):
     email_code: bool
     google_client_id: str | None
+    mock_login: bool
 
 
 class MemberChoice(BaseModel):

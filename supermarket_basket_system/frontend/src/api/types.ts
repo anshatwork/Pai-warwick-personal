@@ -89,7 +89,8 @@ export type User = {
   created_at: string;
 };
 export type SessionOut = { token: string; expires_at: string; user: User };
-export type AuthConfig = { email_code: boolean; google_client_id: string | null };
+export type AuthConfig = { email_code: boolean; google_client_id: string | null; mock_login: boolean };
+export type SignMode = "signin" | "signup";
 export type AuditEntry = { audit_id: number; at: string; user_id: number | null; email: string | null; action: string; detail: string };
 
 // ---- data fixes ----
