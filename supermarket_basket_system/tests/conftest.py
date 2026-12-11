@@ -45,7 +45,8 @@ def app(tmp_path, raw_df) -> BasketApplication:
     raw_df.to_csv(csv, index=False)
     cfg = AppConfig(raw_csv=csv, database=tmp_path / "t.db", schema=ROOT / "sql" / "schema.sql",
                     export_dir=tmp_path / "exports", chart_dir=tmp_path / "charts",
-                    log_file=tmp_path / "log.txt", min_pair_support=1, min_itemset_support=2)
+                    log_file=tmp_path / "log.txt", min_pair_support=1, min_itemset_support=2,
+                    related_min_weight=1)
     application = BasketApplication(cfg, db_path=":memory:")
     application.import_csv()
     yield application

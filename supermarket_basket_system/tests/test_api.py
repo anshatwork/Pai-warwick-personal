@@ -140,9 +140,18 @@ def test_top_pairs_and_pair_check(client):
 
 
 def test_related_items_bfs_order(client):
-    body = client.get("/api/items/milk/related", params={"depth": 2, "min_weight": 1}).json()
+    params = {"depth": 2, "min_weight": 1, "above_chance": False}
+    body = client.get("/api/items/milk/related", params=params).json()
     assert body == [{"item": "bread", "hops_from_start": 1}, {"item": "butter", "hops_from_start": 1},
                     {"item": "jam", "hops_from_start": 2}]
+
+
+def test_related_items_follow_only_above_chance_links_by_default(client):
+    # milk + bread and milk + butter have lift 2/3, so nothing is reachable from milk.
+    assert client.get("/api/items/milk/related", params={"min_weight": 1}).json() == []
+    body = client.get("/api/items/bread/related", params={"min_weight": 1}).json()
+    assert [r["item"] for r in body] == ["butter", "jam"]
+    assert client.get("/api/items/bread/related").json() == []      # default min_weight 10 > 3 baskets
 
 
 def test_frequent_itemsets(client):

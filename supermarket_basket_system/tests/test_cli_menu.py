@@ -216,8 +216,12 @@ def test_top_pairs_itemsets_hubs_clusters(app):
 def test_pair_check_and_bfs(app):
     script, _ = run_menu(app, "8", "e", "bread", "butter")
     assert "often_bought_together   True" in script.text
+    # milk's links (to bread and butter) are below chance, so the menu's BFS finds nothing from milk ...
     _, ui = run_menu(app, "8", "f", "milk")
-    assert list(ui.last_result["item"]) == ["bread", "butter", "jam"]
+    assert ui.last_result.empty
+    # ... while bread's above-chance links reach butter (3 shared baskets) and jam (1).
+    _, ui = run_menu(app, "8", "f", "bread")
+    assert list(ui.last_result["item"]) == ["butter", "jam"]
 
 
 def test_algorithm_prints_timings(app):
