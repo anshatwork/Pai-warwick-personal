@@ -78,8 +78,9 @@ the exact day they happened. Review and correct anything that does not match wha
 
 - **Layout zones by size-capped Kruskal + union-find** (`placement.py`). Pairs are ranked by lift with at least 20 shared
   baskets, then joined strongest first unless the zone would pass 6 items. Rejected: DFS connected components above a weight
-  threshold (the existing clusters), which on this data either form one large component around whole milk or nothing, because
-  they use counts (popularity) rather than lift. On `Supermarket_dataset_PAI.csv` (run 2026-12-11) the defaults give 33 links
+  threshold (the existing clusters), because they use counts (popularity) rather than lift. Measured on the real dataset: at
+  every threshold from 10 to 120 shared baskets DFS finds exactly one cluster, always containing whole milk (97 items at 10,
+  29 at 50, 7 at 120), which is no help for placing shelves. On `Supermarket_dataset_PAI.csv` (run 2026-12-11) the defaults give 33 links
   and 11 zones covering 36 of 167 items, in under 1 ms after the graph is built.
 
 ## Problems found
