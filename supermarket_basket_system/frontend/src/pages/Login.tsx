@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, ApiError } from "../api/client";
 import type { AuthConfig, Role, SessionOut, SignMode } from "../api/types";
 import { useAuth } from "../auth";
+import MemberPicker from "../components/MemberPicker";
 import { href } from "../router";
 import "../styles/account.css";
 
@@ -229,10 +230,7 @@ function DemoLogin({ onSignIn }: { onSignIn: (s: SessionOut) => void }) {
           go("customer", Number(memberId));
         }}
       >
-        <label className="field">
-          <span>Customer: member number</span>
-          <input type="number" min={1} required value={memberId} onChange={(e) => setMemberId(e.target.value)} />
-        </label>
+        <MemberPicker label="Customer: member number from the data" value={memberId} onChange={setMemberId} />
         <button type="submit" className="btn btn-ghost btn-small">
           Shop as this member
         </button>

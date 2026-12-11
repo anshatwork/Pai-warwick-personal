@@ -107,6 +107,10 @@ the exact day they happened. Review and correct anything that does not match wha
   `deals.prepare_deal`, so the CLI and the API cannot disagree. The CLI needs no sign-in; its writes are audited as `CLI`.
   Not added to the interactive menu (`ui_cli.py`), which still covers the original brief features only.
 
+- **Demo member picker.** With `BASKET_MOCK_LOGIN=1`, `GET /auth/members` lists the member numbers in the data (prefix search,
+  30 at a time) so a demo user picks a real one instead of guessing. It is off otherwise (404), because it lists members to
+  anyone who asks; the box then falls back to a plain number field.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
@@ -162,6 +166,10 @@ the exact day they happened. Review and correct anything that does not match wha
   `by` ranking option and `excess` column, which the API and CLI still used. Fixed by restoring the export and the method,
   and teaching the exact recommender all four rankings, so neither PR's behaviour is lost. Lesson: after merging several
   PRs that touch the same files, run the suite on `main` itself, not only on each branch.
+
+- **A mistyped address like `#/mez` showed the landing page and kept the bad address**, while `#/me` went to Log in, so two
+  typos behaved differently. Found by trying both in the browser. Unknown addresses now redirect to `#/`, replacing the history
+  entry so Back does not return to the typo.
 
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.

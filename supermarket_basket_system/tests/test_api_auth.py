@@ -126,3 +126,23 @@ def test_mock_sign_in_is_off_unless_enabled(client, monkeypatch):
     assert anon.post("/api/auth/mock", json={"role": "customer", "member_id": 999}).status_code == 404
     assert anon.post("/api/auth/mock", json={"role": "customer"}).status_code == 422
     assert anon.post("/api/auth/mock", json={"role": "admin"}).status_code == 422
+
+
+def test_demo_member_list(client, monkeypatch):
+    anon = client_for(client.app.dependency_overrides[get_config](), role=None)
+    assert anon.get("/api/auth/members").status_code == 404                  # off unless BASKET_MOCK_LOGIN=1
+    monkeypatch.setenv("BASKET_MOCK_LOGIN", "1")
+    everyone = anon.get("/api/auth/members").json()
+    # Tiny data: member 1 has 2 baskets, member 2 has 1, member 3 has 1.
+    rows = [(m["member_id"], m["baskets"], m["taken"]) for m in everyone]
+    assert rows == [(1, 2, False), (2, 1, False), (3, 1, False)]
+    assert [m["member_id"] for m in anon.get("/api/auth/members", params={"q": "2"}).json()] == [2]
+    assert anon.get("/api/auth/members", params={"q": "abc"}).status_code == 422
+    assert len(anon.get("/api/auth/members", params={"limit": 2}).json()) == 2
+    # A real account on member 2 makes it taken (placeholders do not count).
+    client.post("/api/users", json={"email": "real@mail.test", "role": "customer", "member_id": 2})
+    client.post("/api/users", json={"email": "member3@example.com", "role": "customer", "member_id": 3})
+    taken = {m["member_id"]: m["taken"] for m in anon.get("/api/auth/members").json()}
+    assert taken == {1: False, 2: True, 3: False}
+    free = [m["member_id"] for m in anon.get("/api/auth/members", params={"free": "true"}).json()]
+    assert free == [1, 3]

@@ -225,6 +225,12 @@ class MemberChoice(BaseModel):
     member_id: int | None = Field(None, ge=1, description="existing member number; leave out for a new one")
 
 
+class MemberOption(BaseModel):
+    member_id: int
+    baskets: int
+    taken: bool
+
+
 class NewUser(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     role: Role = "staff"

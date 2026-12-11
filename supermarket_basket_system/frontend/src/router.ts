@@ -23,10 +23,15 @@ export type PageId = (typeof PAGES)[number]["id"] | (typeof PUBLIC_PAGES)[number
 
 export type Route = { page: PageId; params: URLSearchParams };
 
+const isKnown = (path: string) =>
+  PAGES.some((p) => p.id === path) || (PUBLIC_PAGES as readonly string[]).includes(path);
+
+/** The page named by a hash, or null for an address that names no page (e.g. a typo like #/mez). */
+const pathOf = (hash: string) => hash.replace(/^#\/?/, "").split("?")[0];
+
 function parse(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
-  const known = PAGES.some((p) => p.id === path) || (PUBLIC_PAGES as readonly string[]).includes(path);
-  return { page: known ? (path as PageId) : "home", params: new URLSearchParams(query) };
+  return { page: isKnown(path) ? (path as PageId) : "home", params: new URLSearchParams(query) };
 }
 
 export function href(page: PageId, params?: Record<string, string>): string {
@@ -42,9 +47,17 @@ export function useRoute(): Route {
   const [route, setRoute] = useState(() => parse(window.location.hash));
   useEffect(() => {
     const onChange = () => {
+      const path = pathOf(window.location.hash);
+      // An address that names no page goes to the landing page, replacing it in the history
+      // so the Back button does not return to the typo. (Fires hashchange again with "#/".)
+      if (path !== "" && !isKnown(path)) {
+        window.location.replace("#/");
+        return;
+      }
       setRoute(parse(window.location.hash));
       window.scrollTo(0, 0);
     };
+    onChange(); // also covers a bad address typed or bookmarked before the app loaded
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);

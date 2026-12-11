@@ -8,6 +8,7 @@ import type {
   DealSuggestion,
   MemberDeal,
   MemberProfile,
+  MemberOption,
   MergeResult,
   RejectedRow,
   RejectedSummary,
@@ -165,6 +166,9 @@ export const api = {
   verifyCode: (email: string, code: string, mode: SignMode) =>
     request<SessionOut>("POST", "/auth/otp/verify", {}, { email, code, mode }),
   google: (idToken: string, mode: SignMode) => request<SessionOut>("POST", "/auth/google", {}, { id_token: idToken, mode }),
+  /** Demo only (404 unless BASKET_MOCK_LOGIN=1): member numbers in the data that start with `q`. */
+  members: (q = "", limit = 30, free = false) =>
+    get<MemberOption[]>("/auth/members", { q: q || undefined, limit, free: free ? "true" : undefined }),
   /** Demo only: the server refuses it unless BASKET_MOCK_LOGIN=1. */
   mockLogin: (role: Role, memberId?: number) =>
     request<SessionOut>("POST", "/auth/mock", {}, { role, member_id: memberId ?? null }),

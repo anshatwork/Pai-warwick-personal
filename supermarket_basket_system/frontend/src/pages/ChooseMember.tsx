@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { useAuth, useUser } from "../auth";
+import MemberPicker from "../components/MemberPicker";
 import "../styles/account.css";
 
 /** First sign-in for a shopper: link an existing member number, or join as a new member. Asked once. */
@@ -34,10 +35,7 @@ export default function ChooseMember() {
         <p className="muted">Signed in as {user.email}. This is asked once.</p>
 
         <form className="login-form" onSubmit={claim}>
-          <label className="field">
-            <span>I already have a member number</span>
-            <input type="number" min={1} required value={memberId} onChange={(e) => setMemberId(e.target.value)} />
-          </label>
+          <MemberPicker label="I already have a member number" value={memberId} onChange={setMemberId} onlyFree />
           <button type="submit" className="btn btn-primary" disabled={busy}>
             Link this number
           </button>

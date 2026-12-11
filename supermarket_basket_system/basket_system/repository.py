@@ -590,6 +590,23 @@ class UserRepository:
     def member_exists(self, member_id: int) -> bool:
         return self.conn.execute("SELECT 1 FROM members WHERE member_id = ?", (int(member_id),)).fetchone() is not None
 
+    def list_members(self, prefix: str = "", limit: int = 30, only_free: bool = False) -> list[dict]:
+        """Member numbers starting with ``prefix`` (digits only), with each one's
+        basket count and ``taken``: a real account (not the unused
+        member<ID>@example.com placeholder) already holds it. For a demo picker."""
+        if not prefix.isdigit() and prefix != "":
+            raise ValueError("The prefix must be digits")
+        rows = self.conn.execute(
+            """SELECT m.member_id,
+                      (SELECT COUNT(*) FROM transactions t WHERE t.member_id = m.member_id) AS baskets,
+                      EXISTS (SELECT 1 FROM users u WHERE u.member_id = m.member_id
+                              AND u.email <> 'member' || m.member_id || '@example.com') AS taken
+               FROM members m
+               WHERE CAST(m.member_id AS TEXT) LIKE ? || '%'
+               ORDER BY m.member_id""", (prefix,))
+        found = (dict(r, taken=bool(r["taken"])) for r in rows)
+        return [m for m in found if not (only_free and m["taken"])][:int(limit)]
+
     def link_member(self, user_id: int, member_id: int, placeholder_email: str) -> None:
         """Give an unlinked account a member number. The unused placeholder
         account for that member (if any) is removed in the same transaction;
