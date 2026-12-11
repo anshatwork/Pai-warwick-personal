@@ -141,6 +141,15 @@ class BasketRepository:
         except ValueError:
             raise ValueError(f"Dates must be YYYY-MM-DD, got '{value}'") from None
 
+    def basket_item_names(self, transaction_id: int | None) -> set[str]:
+        """The set of item names in a basket (empty if there is no such basket).
+        Used to update the co-occurrence graph in place after an edit."""
+        if transaction_id is None:
+            return set()
+        return {r[0] for r in self.conn.execute(
+            "SELECT i.item_name FROM basket_items bi JOIN items i ON i.item_id = bi.item_id "
+            "WHERE bi.transaction_id = ?", (int(transaction_id),))}
+
     @staticmethod
     def _member(member_id: int) -> int:
         """Member numbers are positive whole numbers, as the cleaner requires."""

@@ -98,7 +98,7 @@ class AlgorithmService:
                 for n, _ in g.top_neighbours(item, k, by=by, min_weight=min_co_baskets)]
         return pd.DataFrame(rows, columns=["item", "co_baskets", "confidence", "lift", "excess"])
 
-    def recommend(self, items: list[str], k: int = 10) -> pd.DataFrame:
+    def recommend(self, items: list[str], k: int = 10, by: str = "excess") -> pd.DataFrame:
         """'Customers who bought these also bought ...'
 
         For two or more known items the answer is exact: the inverted index
@@ -106,15 +106,17 @@ class AlgorithmService:
         baskets hold by baskets above chance (method 'exact'). score is then
         the exact confidence P(item | all seeds). If no basket holds them all,
         or for a single item, the graph's pairwise average is used ('pairwise').
+        ``by`` (count, confidence, lift, excess) picks the ranking in both cases.
         """
-        columns = ["item", "score", "co_baskets", "lift", "method"]
+        columns = ["item", "score", "co_baskets", "lift", "excess", "method"]
         seeds = list(dict.fromkeys(s for s in (self._norm(i) for i in items) if s in self.graph))
         if len(seeds) > 1:
-            exact = self.index.recommend(seeds, k)
+            exact = self.index.recommend(seeds, k, by)
             if exact:
                 return pd.DataFrame([{"item": c, "score": round(conf, 4), "co_baskets": n, "lift": round(lift, 3),
-                                      "method": "exact"} for c, n, conf, lift, _ in exact], columns=columns)
-        recs = self.graph.recommend(seeds, k)
+                                      "excess": round(excess, 2), "method": "exact"}
+                                     for c, n, conf, lift, excess in exact], columns=columns)
+        recs = self.graph.recommend(seeds, k, by=by)
         return pd.DataFrame([{**r.__dict__, "method": "pairwise"} for r in recs], columns=columns)
 
     def top_pairs(self, k: int = 10, min_weight: int = 1, by: str = "count") -> pd.DataFrame:

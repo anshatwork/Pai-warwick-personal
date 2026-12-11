@@ -138,6 +138,14 @@ the exact day they happened. Review and correct anything that does not match wha
 - **A seventh tab (Layout) pushed the manager's Sign out button 59 px off screen at 1024 px.** Seen in the browser. The top bar
   now moves the tabs to a second row below 1100 px instead of 900 px.
 
+- **`main` broke after PRs #6, #7 and #8 were merged one after another** (found 2026-12-11 when merging `main` into a
+  feature branch: the test suite could not even start). Each PR passed on its own; the merges combined them wrongly:
+  `structures/__init__.py` lost the `RANKINGS` export that `cli.py` imports; resolving #7's conflicts in `repository.py`
+  dropped #8's `basket_item_names`, which every CLI edit calls; and #8's exact `recommend` replaced #6's version, losing its
+  `by` ranking option and `excess` column, which the API and CLI still used. Fixed by restoring the export and the method,
+  and teaching the exact recommender all four rankings, so neither PR's behaviour is lost. Lesson: after merging several
+  PRs that touch the same files, run the suite on `main` itself, not only on each branch.
+
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.
