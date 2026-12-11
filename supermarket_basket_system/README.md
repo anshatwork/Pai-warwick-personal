@@ -76,6 +76,9 @@ Every route except `/health` and `/auth/*` needs `Authorization: Bearer <token>`
 | Analytics, records, algorithms, downloads; `POST /baskets/items` | staff and managers |
 | Other edits, `POST /import`, `GET/POST/PATCH /users`, `GET /audit` | managers |
 | `GET /data-issues`, `POST /data-issues/{id}/fix\|discard`, `GET /data-issues/items`, `POST /items/merge` | managers: repair rows the importer rejected, merge duplicate item names |
+| `GET /deals/suggestions?kind=bundle\|slow_mover\|winback`, `POST /deals`, `PATCH /deals/{id}` | managers |
+| `GET /deals` (live deals) | staff and managers |
+| `GET /me/deals`, `/me/profile`, `/me/baskets` | a customer, for their own member number only |
 
 ```bash
 python main.py user add you@example.org --role manager   # first manager (or set BASKET_MANAGER_EMAILS)

@@ -269,3 +269,62 @@ class MergeResult(BaseModel):
     source: str
     target: str
     lines_moved: int
+
+
+# ---- deals ---------------------------------------------------------------------
+DealKind = Literal["bundle", "slow_mover", "winback"]
+DealStatus = Literal["active", "paused", "ended"]
+
+
+class DealSuggestion(BaseModel):
+    kind: DealKind
+    trigger_item: str | None
+    target_item: str
+    discount_pct: int
+    title: str
+    co_baskets: int
+    confidence: float
+    lift: float
+    est_reach: int
+    est_extra_sales: float
+    why: str
+
+
+class NewDeal(BaseModel):
+    kind: DealKind
+    trigger_item: str | None = Field(None, max_length=100)
+    target_item: str = Field(min_length=1, max_length=100)
+    discount_pct: int = Field(ge=1, le=90)
+    title: str | None = Field(None, max_length=120)
+    est_reach: int = Field(0, ge=0)
+    est_extra_sales: float = Field(0, ge=0)
+
+
+class DealUpdate(BaseModel):
+    status: DealStatus | None = None
+    discount_pct: int | None = Field(None, ge=1, le=90)
+
+
+class Deal(BaseModel):
+    deal_id: int
+    kind: DealKind
+    trigger_item: str | None
+    target_item: str
+    discount_pct: int
+    title: str
+    status: DealStatus
+    est_reach: int
+    est_extra_sales: float
+    created_by: int | None
+    created_at: str
+
+
+class MemberDeal(Deal):
+    relevance: float
+    reason: str
+
+
+class MemberProfile(BaseModel):
+    member_id: int
+    baskets: int
+    favourites: list[ItemFrequency]

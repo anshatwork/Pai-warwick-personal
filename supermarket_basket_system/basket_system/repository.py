@@ -363,6 +363,40 @@ class BasketRepository:
         self.logger.action(f"MERGE item '{source}' -> '{target}' ({moved} lines)")
         return int(moved)
 
+    # =====================================================================
+    # PER-MEMBER QUERIES (personalised deals, a customer's own baskets)
+    # =====================================================================
+    def member_item_counts(self, member_id: int) -> tuple[int, dict[str, int]]:
+        """(number of the member's baskets, item -> baskets of theirs containing it)."""
+        n = self.conn.execute("SELECT COUNT(*) FROM transactions WHERE member_id = ?", (int(member_id),)).fetchone()[0]
+        counts = {r[0]: r[1] for r in self.conn.execute(
+            "SELECT i.item_name, COUNT(*) FROM transactions t "
+            "JOIN basket_items bi ON bi.transaction_id = t.transaction_id "
+            "JOIN items i ON i.item_id = bi.item_id WHERE t.member_id = ? GROUP BY i.item_id", (int(member_id),))}
+        return int(n), counts
+
+    def latest_purchase_date(self) -> str | None:
+        return self.conn.execute("SELECT MAX(purchase_date) FROM transactions").fetchone()[0]
+
+    def lapsed_members(self, before: str) -> pd.DataFrame:
+        """Members whose last basket is before ``before``, with their most-bought
+        item (ties broken alphabetically). Columns: member_id, last_date, baskets, favourite."""
+        return self._df(
+            """WITH last AS (
+                   SELECT member_id, MAX(purchase_date) AS last_date, COUNT(*) AS baskets
+                   FROM transactions GROUP BY member_id HAVING MAX(purchase_date) < ?),
+               fav AS (
+                   SELECT t.member_id, i.item_name,
+                          ROW_NUMBER() OVER (PARTITION BY t.member_id
+                                             ORDER BY COUNT(*) DESC, i.item_name) AS rank
+                   FROM transactions t JOIN basket_items bi ON bi.transaction_id = t.transaction_id
+                   JOIN items i ON i.item_id = bi.item_id
+                   WHERE t.member_id IN (SELECT member_id FROM last)
+                   GROUP BY t.member_id, i.item_id)
+               SELECT last.member_id, last.last_date, last.baskets, fav.item_name AS favourite
+               FROM last JOIN fav ON fav.member_id = last.member_id AND fav.rank = 1
+               ORDER BY last.member_id""", (before,))
+
 
 class UserRepository:
     """SQL for accounts, sign-in codes, sessions and the audit log.
@@ -508,3 +542,54 @@ class UserRepository:
             "SELECT a.audit_id, a.at, a.user_id, u.email, a.action, a.detail "
             "FROM audit_log a LEFT JOIN users u ON u.user_id = a.user_id "
             "ORDER BY a.audit_id DESC LIMIT ? OFFSET ?", (int(limit), int(offset)))]
+
+
+class DealRepository:
+    """SQL for published deals. Rules (what a good deal is) live in deals.py."""
+
+    COLUMNS = ("deal_id, kind, trigger_item, target_item, discount_pct, title, status, est_reach, "
+               "est_extra_sales, created_by, created_at")
+
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        return self.db.connection
+
+    def list_deals(self, status: str | None = None) -> list[dict]:
+        sql, params = f"SELECT {self.COLUMNS} FROM deals", ()
+        if status:
+            sql, params = sql + " WHERE status = ?", (status,)
+        return [dict(r) for r in self.conn.execute(sql + " ORDER BY deal_id DESC", params)]
+
+    def get_deal(self, deal_id: int) -> dict:
+        row = self.conn.execute(f"SELECT {self.COLUMNS} FROM deals WHERE deal_id = ?", (int(deal_id),)).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"No deal with deal_id={deal_id}")
+        return dict(row)
+
+    def create_deal(self, deal: dict, created_by: int | None, created_at: str) -> int:
+        try:
+            with self.conn:
+                cur = self.conn.execute(
+                    "INSERT INTO deals(kind, trigger_item, target_item, discount_pct, title, est_reach, "
+                    "est_extra_sales, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (deal["kind"], deal.get("trigger_item"), deal["target_item"], int(deal["discount_pct"]),
+                     deal["title"], int(deal.get("est_reach", 0)), float(deal.get("est_extra_sales", 0)),
+                     created_by, created_at))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError("That deal is already live") from exc
+        return int(cur.lastrowid)
+
+    def update_deal(self, deal_id: int, status: str | None = None, discount_pct: int | None = None) -> None:
+        self.get_deal(deal_id)
+        try:
+            with self.conn:
+                if status is not None:
+                    self.conn.execute("UPDATE deals SET status = ? WHERE deal_id = ?", (status, int(deal_id)))
+                if discount_pct is not None:
+                    self.conn.execute("UPDATE deals SET discount_pct = ? WHERE deal_id = ?",
+                                      (int(discount_pct), int(deal_id)))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError("The same deal is already live") from exc

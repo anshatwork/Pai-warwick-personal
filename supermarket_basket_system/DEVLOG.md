@@ -59,6 +59,16 @@ the exact day they happened. Review and correct anything that does not match wha
   (`bottled beer` / `bottled water`, `curd cheese` / `hard cheese`), so names are never merged automatically; the default
   threshold is 0.85 and a manager confirms each merge.
 
+- **Deals are percentages and are valued in baskets, not money**, because the data has no prices (out of scope in the brief).
+  The discount falls as confidence(A->B) rises (people who already buy B need no payment to do so) and rises with lift.
+  Rejected: a flat discount on the top pairs by count, which would mostly discount whole milk because it is in everything.
+- **Bundle lifts on the real dataset are weak.** On `Supermarket_dataset_PAI.csv` (run 2026-12-11) the top bundle suggestions
+  have lift about 1.1-1.2 (e.g. yogurt / sausage, lift 1.109), so the estimated extra sales are modest. The suggestions are a
+  starting point for a manager, who publishes each one by hand.
+- **Personalised ranking is a hand-set score** (share of the member's baskets with the trigger, + 0.5 x with the target,
+  + 0.3 if the graph recommends the target; win-back first for lapsed members). Simple to explain and test; the weights are
+  a judgement, not fitted, which is a limitation to discuss.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
@@ -78,6 +88,11 @@ the exact day they happened. Review and correct anything that does not match wha
 
 - **Adding sign-in turned 60 API tests red (401)**, as expected, since they called routes anonymously. The shared test client
   now signs in as a manager; new tests check each role, including that anonymous calls get 401 and staff get 403 on fixes.
+
+- **Deal heap results were unpacked the wrong way round.** `TopKHeap.top_k` returns `(label, score)`, but the first draft of
+  `deals.py` read `(score, label)`. Caught when running the engine on the real dataset, before any test was written.
+- **A personalised-deal test expected the wrong order.** It assumed the bundle would rank first for member 1; by the scoring
+  rule the win-back deal (1.5) beats it (1.25) because member 1 is lapsed. The rule was right; the test was corrected.
 
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.

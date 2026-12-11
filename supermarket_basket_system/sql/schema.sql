@@ -117,3 +117,24 @@ CREATE TABLE IF NOT EXISTS rejected_rows (
     resolved_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_rejected_status ON rejected_rows(status);
+
+-- Deals a manager has published (docs/ROLES_LOGIN_DEALS.md section 4).
+-- Kept across imports. Item names are stored as text, not item_id, because
+-- items is rebuilt on import; a deal whose item no longer exists is simply
+-- not shown.
+CREATE TABLE IF NOT EXISTS deals (
+    deal_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind            TEXT    NOT NULL CHECK (kind IN ('bundle', 'slow_mover', 'winback')),
+    trigger_item    TEXT,
+    target_item     TEXT    NOT NULL,
+    discount_pct    INTEGER NOT NULL CHECK (discount_pct BETWEEN 1 AND 90),
+    title           TEXT    NOT NULL,
+    status          TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended')),
+    est_reach       INTEGER NOT NULL DEFAULT 0,
+    est_extra_sales REAL    NOT NULL DEFAULT 0,
+    created_by      INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    created_at      TEXT    NOT NULL
+);
+-- At most one live (active) copy of the same deal; ended and paused copies may repeat.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_one_active
+    ON deals(kind, IFNULL(trigger_item, ''), target_item) WHERE status = 'active';
