@@ -142,3 +142,24 @@ export type Deal = {
 };
 export type MemberDeal = Deal & { relevance: number; reason: string };
 export type MemberProfile = { member_id: number; baskets: number; favourites: ItemFrequency[] };
+
+// ---- store layout (api/schemas.py LayoutReport) ----
+export type LayoutLink = {
+  item_a: string;
+  item_b: string;
+  co_baskets: number;
+  lift: number;
+  confidence_a_to_b: number;
+  confidence_b_to_a: number;
+};
+export type LayoutZone = { zone: number; items: string[]; links: LayoutLink[]; mean_lift: number; reach_at_least: number };
+export type Anchor = { item: string; baskets: number; share: number };
+export type LayoutReport = {
+  baskets: number;
+  items: number;
+  candidate_links: number;
+  items_in_zones: number;
+  pairs: LayoutLink[];
+  zones: LayoutZone[];
+  anchors: Anchor[];
+};

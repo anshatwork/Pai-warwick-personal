@@ -117,6 +117,9 @@ the exact day they happened. Review and correct anything that does not match wha
   447 px wide on a 375 px phone). Seen in the browser, not by any test. Fixed with a fourth grid column, hiding the email on
   narrow screens, and letting panels and tables shrink.
 
+- **A seventh tab (Layout) pushed the manager's Sign out button 59 px off screen at 1024 px.** Seen in the browser. The top bar
+  now moves the tabs to a second row below 1100 px instead of 900 px.
+
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.

@@ -6,6 +6,7 @@ import Data from "./pages/Data";
 import Deals from "./pages/Deals";
 import Insights from "./pages/Insights";
 import Landing from "./pages/Landing";
+import Layout from "./pages/Layout";
 import Login from "./pages/Login";
 import Manage from "./pages/Manage";
 import MyDeals from "./pages/MyDeals";
@@ -44,6 +45,8 @@ export default function App() {
           <Insights />
         ) : page === "deals" ? (
           <Deals />
+        ) : page === "layout" ? (
+          <Layout />
         ) : page === "manage" ? (
           <Manage tab={params.get("tab")} />
         ) : (

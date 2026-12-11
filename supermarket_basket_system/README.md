@@ -78,6 +78,7 @@ Every route except `/health` and `/auth/*` needs `Authorization: Bearer <token>`
 | `GET /data-issues`, `POST /data-issues/{id}/fix\|discard`, `GET /data-issues/items`, `POST /items/merge` | managers: repair rows the importer rejected, merge duplicate item names |
 | `GET /deals/suggestions?kind=bundle\|slow_mover\|winback`, `POST /deals`, `PATCH /deals/{id}` | managers |
 | `GET /deals` (live deals) | staff and managers |
+| `GET /insights/layout?min_co_baskets=&min_lift=&max_zone_size=` | managers: pairs to shelve together, zones, anchor items |
 | `GET /me/deals`, `/me/profile`, `/me/baskets` | a customer, for their own member number only |
 
 ```bash
@@ -106,7 +107,7 @@ cd frontend && npm ci && npm run dev     # terminal 2: dashboard on http://local
 
 Sign in with an email code (printed in the API's terminal when no SMTP server is set) or with Google when
 `BASKET_GOOGLE_CLIENT_ID` is set. Each role sees its own pages: customers get **My deals**; staff get the dashboards and
-**Deals**; managers also get **Manage** (people, fixing data, audit log) and the CSV reload.
+**Deals**; managers also get **Layout** (which items to shelve together), **Manage** (people, fixing data, audit log) and the CSV reload.
 
 The Vite dev server forwards `/api` to `127.0.0.1:8000`, so the browser sees one origin. `npm run build` type-checks and
 writes a production build to `frontend/dist/` (ignored by Git). Needs Node.js 20.19+ or 22.12+.

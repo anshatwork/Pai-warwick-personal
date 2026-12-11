@@ -23,6 +23,7 @@ import type {
   HubItem,
   ItemFrequency,
   ItemPair,
+  LayoutReport,
   MemberActivity,
   Itemset,
   PairCheck,
@@ -184,6 +185,10 @@ export const api = {
   publishDeal: (deal: DealSuggestion) => request<Deal>("POST", "/deals", {}, deal),
   updateDeal: (id: number, body: { status?: DealStatus; discount_pct?: number }) =>
     request<Deal>("PATCH", `/deals/${id}`, {}, body),
+
+  // ---- manager: store layout
+  layout: (p: { min_co_baskets: number; min_lift: number; max_zone_size: number; k?: number }) =>
+    get<LayoutReport>("/insights/layout", p),
 
   // ---- a customer's own data
   myDeals: (k = 5) => get<MemberDeal[]>("/me/deals", { k }),

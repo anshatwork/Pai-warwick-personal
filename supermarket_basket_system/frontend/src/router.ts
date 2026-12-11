@@ -10,6 +10,7 @@ export const PAGES = [
   { id: "insights", label: "Insights", roles: ["staff", "manager"] },
   { id: "data", label: "Data", roles: ["staff", "manager"] },
   { id: "deals", label: "Deals", roles: ["staff", "manager"] },
+  { id: "layout", label: "Layout", roles: ["manager"] },
   { id: "manage", label: "Manage", roles: ["manager"] },
 ] as const satisfies readonly { id: string; label: string; roles: readonly Role[] }[];
 
