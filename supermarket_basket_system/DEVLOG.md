@@ -94,6 +94,11 @@ the exact day they happened. Review and correct anything that does not match wha
 - **A personalised-deal test expected the wrong order.** It assumed the bundle would rank first for member 1; by the scoring
   rule the win-back deal (1.5) beats it (1.25) because member 1 is lapsed. The rule was right; the test was corrected.
 
+- **The first sign-in code never reached the server log, and the activity log went silent** (found 2026-12-11 while signing in
+  through the dashboard). The API's cached mailer was created before any request had made the file-backed `ActivityLogger`, and
+  creating an `ActivityLogger` with no file puts a do-nothing handler on the shared logger, so every later log line in that
+  process was dropped. The console mailer now has its own stderr logger; a regression test fails on the old code and passes now.
+
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.

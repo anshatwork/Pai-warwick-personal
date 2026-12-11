@@ -246,7 +246,7 @@ def run_demo(app: BasketApplication, csv: Path | None, out: Printer = print) -> 
 def _user(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
     """Account commands. Whoever can run the CLI can already edit the database
     file, so these need no sign-in."""
-    auth = AuthService(UserRepository(app.db), mailer_from_env(app.logger))
+    auth = AuthService(UserRepository(app.db), mailer_from_env())
     if args.user_command == "add":
         user = auth.add_user(args.email, args.role, member_id=args.member)
         out(f"Added {user['email']} as {user['role']} (user {user['user_id']}).")

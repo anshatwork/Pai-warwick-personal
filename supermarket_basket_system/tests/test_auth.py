@@ -151,3 +151,25 @@ def test_google_needs_a_verified_email(setup):
     with pytest.raises(AuthError):
         auth.sign_in_with_google({"email": "a@b.test", "email_verified": "false"})
     assert auth.sign_in_with_google({"email": "a@b.test", "email_verified": "true"}).user["role"] == "customer"
+
+
+def test_console_mailer_does_not_silence_the_activity_log(tmp_path):
+    """Regression: the first mailer used to create an ActivityLogger with no file,
+    which put a do-nothing handler on the shared logger before the API's own
+    logger (with a file) was made, so nothing was written to activity.log."""
+    import logging
+    shared = logging.getLogger("basket_system")
+    saved = shared.handlers[:]
+    shared.handlers.clear()
+    try:
+        ConsoleMailer().send("a@b.test", "s", "b")
+        from basket_system.activity_logger import ActivityLogger
+        log_file = tmp_path / "activity.log"
+        ActivityLogger(log_file).info("after the mailer")
+        for handler in shared.handlers:
+            handler.flush()
+        assert "after the mailer" in log_file.read_text()
+    finally:
+        for handler in shared.handlers:
+            handler.close()
+        shared.handlers[:] = saved
