@@ -81,9 +81,20 @@ export default function Landing() {
           </p>
           {canSee && <ItemSearch className="hero-search" placeholder="Try whole milk" />}
           <div className="hero-actions">
-            <a className="btn btn-primary" href={href(canSee ? "overview" : "me")}>
-              {canSee ? "Open the dashboard" : signedIn ? "See my deals" : "Sign in"}
-            </a>
+            {signedIn ? (
+              <a className="btn btn-primary" href={href(canSee ? "overview" : "me")}>
+                {canSee ? "Open the dashboard" : "See my deals"}
+              </a>
+            ) : (
+              <>
+                <a className="btn btn-primary" href={href("login")}>
+                  Log in
+                </a>
+                <a className="btn btn-ghost" href={href("signup")}>
+                  Sign up
+                </a>
+              </>
+            )}
             {current && (
               <button type="button" className="btn btn-ghost" onClick={() => navigate("lab", { item: current.lines[0].item_name })}>
                 Explore {current.lines[0].item_name}
@@ -102,7 +113,9 @@ export default function Landing() {
           {canSee ? (
             <Receipt basket={current} loading={baskets.status === "loading"} failed={baskets.status === "error"} />
           ) : (
-            <p className="receipt-empty">Sign in to see deals picked from what you buy.</p>
+            <div className="receipt">
+              <p className="receipt-empty">Log in to see deals picked from what you buy. New? Sign up and pick your member number.</p>
+            </div>
           )}
           {list.length > 1 && (
             <div className="stage-controls">

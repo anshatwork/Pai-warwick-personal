@@ -11,6 +11,8 @@ type AuthApi = AuthState & {
   /** Store a session returned by a sign-in route. */
   signIn: (s: SessionOut) => void;
   signOut: () => Promise<void>;
+  /** Replace the signed-in user after their account changes. */
+  setUser: (user: User) => void;
 };
 
 const AuthContext = createContext<AuthApi | null>(null);
@@ -54,7 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  return <AuthContext.Provider value={{ ...state, signIn, signOut }}>{children}</AuthContext.Provider>;
+  const setUser = useCallback((user: User) => setState({ status: "signed-in", user }), []);
+
+  return <AuthContext.Provider value={{ ...state, signIn, signOut, setUser }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthApi {

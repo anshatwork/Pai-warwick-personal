@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from basket_system.algorithm_service import AlgorithmService
-from basket_system.data_cleaner import DataCleaner
-from basket_system.deals import DealEngine
+from basket_system.deals import DealEngine, prepare_deal
 from basket_system.repository import BasketRepository, DealRepository
 
 from ..auth import Auditor, as_manager, as_staff, current_user, manager_auditor
@@ -53,19 +52,9 @@ def list_deals(status_: DealStatus | None = Query("active", alias="status"),
 @router.post("/deals", response_model=Deal, status_code=status.HTTP_201_CREATED)
 def publish(body: NewDeal, deals: DealRepository = Depends(get_deals),
             repo: BasketRepository = Depends(get_repository), who: Auditor = Depends(manager_auditor)) -> dict:
-    deal = body.model_dump()
-    deal["target_item"] = DataCleaner.normalise_item(deal["target_item"])
-    deal["trigger_item"] = DataCleaner.normalise_item(deal["trigger_item"]) or None
-    known = set(repo.item_names())
-    for name in (deal["target_item"], deal["trigger_item"]):
-        if name is not None and name not in known:
-            raise HTTPException(404, f"Unknown item '{name}'")
-    if deal["kind"] != "winback" and deal["trigger_item"] is None:
-        raise HTTPException(422, "A bundle or slow-mover deal needs a trigger item")
-    deal["title"] = deal["title"] or (f"Buy {deal['trigger_item']}, get {deal['discount_pct']}% off "
-                                      f"{deal['target_item']}" if deal["trigger_item"]
-                                      else f"{deal['discount_pct']}% off {deal['target_item']}")
     with http_errors():
+        deal = prepare_deal(body.kind, body.target_item, body.discount_pct, set(repo.item_names()),
+                            body.trigger_item, body.title, body.est_reach, body.est_extra_sales)
         deal_id = deals.create_deal(deal, who.user["user_id"], datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S"))
         who.log("PUBLISH_DEAL", f"deal={deal_id} {deal['title']!r}")
         return deals.get_deal(deal_id)

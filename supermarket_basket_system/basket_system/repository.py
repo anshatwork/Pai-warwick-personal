@@ -41,6 +41,13 @@ class BasketRepository:
     def _df(self, sql: str, params: tuple | list = ()) -> pd.DataFrame:
         return pd.read_sql_query(sql, self.conn, params=params)
 
+    def restore_account_members(self) -> None:
+        """After a re-import, put back members that exist only because a shopper
+        created them at sign-up (the members table is rebuilt from the CSV)."""
+        with self.conn:
+            self.conn.execute("INSERT OR IGNORE INTO members(member_id) "
+                              "SELECT member_id FROM users WHERE member_id IS NOT NULL")
+
     # =====================================================================
     # READ / SEARCH
     # =====================================================================
@@ -579,6 +586,28 @@ class UserRepository:
         return [r[0] for r in self.conn.execute(
             "SELECT member_id FROM members WHERE member_id NOT IN "
             "(SELECT member_id FROM users WHERE member_id IS NOT NULL) ORDER BY member_id")]
+
+    def member_exists(self, member_id: int) -> bool:
+        return self.conn.execute("SELECT 1 FROM members WHERE member_id = ?", (int(member_id),)).fetchone() is not None
+
+    def link_member(self, user_id: int, member_id: int, placeholder_email: str) -> None:
+        """Give an unlinked account a member number. The unused placeholder
+        account for that member (if any) is removed in the same transaction;
+        any other holder keeps the number and the caller gets a conflict."""
+        try:
+            with self.conn:
+                self.conn.execute("DELETE FROM users WHERE member_id = ? AND email = ? AND role = 'customer' "
+                                  "AND active = 1", (int(member_id), placeholder_email))
+                cur = self.conn.execute("UPDATE users SET member_id = ? WHERE user_id = ? AND member_id IS NULL",
+                                        (int(member_id), int(user_id)))
+                if cur.rowcount == 0:
+                    raise RecordConflictError("This account already has a member number")
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError(f"Member {member_id} is already linked to another account") from exc
+
+    def add_member(self, member_id: int) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR IGNORE INTO members(member_id) VALUES (?)", (int(member_id),))
 
     def create_customers(self, rows: list[tuple[str, int]], created_at: str) -> int:
         """Bulk insert (email, member_id) customer accounts; existing ones are skipped."""

@@ -7,9 +7,12 @@ Rules (docs/ROLES_LOGIN_DEALS.md):
     with at most 5 wrong guesses. A new request replaces the old code.
   * A session token is 32 random bytes; only its SHA-256 hash is stored, so a
     copy of the database cannot be used to sign in.
-  * Signing in with an unknown email creates a customer with a new member
-    number. Staff and managers are only created by a manager, or by the
-    BASKET_MANAGER_EMAILS bootstrap list.
+  * The verified email is the identity: the emailed code and Google sign-in
+    with the same address reach the same account.
+  * Signing in with an unknown email creates a customer with no member number.
+    They then choose once: claim an existing member number that nobody else
+    holds, or be added to the member directory with a new one. Staff and
+    managers are only created by a manager, or by BASKET_MANAGER_EMAILS.
 
 Time and space: every operation is a constant number of indexed lookups,
 O(log n) in the number of users / sessions (SQLite B-tree indexes).
@@ -43,6 +46,10 @@ class AuthError(Exception):
 
 class RateLimitedError(AuthError):
     pass
+
+
+class NoAccountError(AuthError):
+    """Signing in (not up) with an email that has no account."""
 
 
 def has_role(user_role: str, needed: str) -> bool:
@@ -108,7 +115,7 @@ class AuthService:
                          f"Your sign-in code is {code}. It expires in 10 minutes.\n"
                          "If you did not ask for it, ignore this email.")
 
-    def verify_code(self, email: str, code: str) -> Session:
+    def verify_code(self, email: str, code: str, create: bool = False) -> Session:
         email = normalise_email(email)
         stored = self.users.get_otp(email)
         wrong = AuthError("That code is wrong or has expired. Ask for a new one.")
@@ -117,24 +124,33 @@ class AuthService:
         if not hmac.compare_digest(stored["code_hash"], _hash(stored["salt"] + (code or "").strip())):
             self.users.count_otp_attempt(email)
             raise wrong
+        self._check_can_sign_in(email, create)  # before using the code up, so it still works for sign-up
         self.users.delete_otp(email)  # a code works once
-        return self._sign_in(email)
+        return self._sign_in(email, create=create)
 
     # ---- Google -------------------------------------------------------------
-    def sign_in_with_google(self, claims: dict) -> Session:
+    def sign_in_with_google(self, claims: dict, create: bool = False) -> Session:
         """``claims`` come from a Google ID token already checked by
         ``google.verify_id_token`` (signature, audience, expiry)."""
         if str(claims.get("email_verified")).lower() != "true":
             raise AuthError("Google has not verified this email address")
-        return self._sign_in(normalise_email(claims.get("email", "")), claims.get("name"))
+        return self._sign_in(normalise_email(claims.get("email", "")), claims.get("name"), create)
 
     # ---- sessions -------------------------------------------------------------
-    def _sign_in(self, email: str, name: str | None = None) -> Session:
+    def _check_can_sign_in(self, email: str, create: bool) -> None:
+        if not create and email not in self.manager_emails and self.users.find_user_by_email(email) is None:
+            raise NoAccountError("There is no account for this email yet. Sign up first.")
+
+    def _sign_in(self, email: str, name: str | None = None, create: bool = False) -> Session:
+        """The one path every sign-in method ends in, so the role check is the
+        same for codes, Google and the CLI: the role stored on the account, or
+        manager for a BASKET_MANAGER_EMAILS address. ``create`` is True for
+        sign-up; signing up with an existing account just signs in."""
+        self._check_can_sign_in(email, create)
         user = self.users.find_user_by_email(email)
         if user is None:
             role = "manager" if email in self.manager_emails else "customer"
-            member = self.users.next_member_id() if role == "customer" else None
-            user_id = self.users.create_user(email, role, self.now(), member_id=member, display_name=name)
+            user_id = self.users.create_user(email, role, self.now(), display_name=name)
             user = self.users.get_user(user_id)
         elif user["role"] != "manager" and email in self.manager_emails:
             self.users.update_user(user["user_id"], role="manager")
@@ -153,6 +169,36 @@ class AuthService:
     def sign_out(self, token: str) -> None:
         self.users.delete_session(_hash(token))
 
+    # ---- demo sign-in (BASKET_MOCK_LOGIN=1 only) ----------------------------
+    MOCK_STAFF_EMAILS = {"manager": "mock-manager@example.com", "staff": "mock-staff@example.com"}
+
+    def mock_sign_in(self, role: str, member_id: int | None = None) -> Session:
+        """Sign in as a demo manager or staff member, or as the customer for
+        any existing member number, with no email. Only for a local demo:
+        the API refuses it unless BASKET_MOCK_LOGIN=1."""
+        if role in self.MOCK_STAFF_EMAILS:
+            email = self.MOCK_STAFF_EMAILS[role]
+            user = self.users.find_user_by_email(email)
+            if user is None:
+                self.add_user(email, role, display_name=f"Demo {role}")
+            elif user["role"] != role:
+                self.users.update_user(user["user_id"], role=role)
+        elif role == "customer":
+            if member_id is None:
+                raise ValueError("Pick a member number")
+            if not self.users.member_exists(member_id):
+                raise RecordNotFoundError(f"There is no member {member_id}")
+            user = self.users.find_user_by_member(member_id)
+            if user is None:
+                self.add_user(synthetic_email(member_id), "customer", member_id=member_id)
+                user = self.users.find_user_by_member(member_id)
+            email = user["email"]
+        else:
+            raise ValueError(f"role must be one of {', '.join(ROLES)}")
+        session = self._sign_in(email)
+        self.users.add_audit(self.now(), session.user["user_id"], "MOCK_SIGN_IN", f"role={role} member={member_id}")
+        return session
+
     def issue_session(self, email: str) -> Session:
         """For the CLI only: a session for an existing account, no code needed
         (whoever can run the CLI can already edit the database file)."""
@@ -160,6 +206,29 @@ class AuthService:
         if self.users.find_user_by_email(email) is None:
             raise RecordNotFoundError(f"No account for {email}")
         return self._sign_in(email)
+
+    # ---- choosing a member number (customer, once) ---------------------------
+    def choose_member(self, user: dict, member_id: int | None = None) -> dict:
+        """Claim ``member_id``, or with None add a new member to the directory.
+
+        Nothing proves a shopper owns an existing number (the data has no
+        emails), so a claim is allowed once per account, only for a number with
+        no real account behind it, and is audited; a manager can unlink it.
+        """
+        if user["role"] != "customer":
+            raise RecordConflictError("Only customer accounts have a member number")
+        if user["member_id"] is not None:
+            raise RecordConflictError("This account already has a member number")
+        new = member_id is None
+        if new:
+            member_id = self.users.next_member_id()
+        elif not self.users.member_exists(member_id):
+            raise RecordNotFoundError(f"There is no member {member_id}")
+        self.users.link_member(user["user_id"], member_id, synthetic_email(member_id))
+        self.users.add_member(member_id)
+        self.users.add_audit(self.now(), user["user_id"], "NEW_MEMBER" if new else "CLAIM_MEMBER",
+                             f"member={member_id}")
+        return self.users.get_user(user["user_id"])
 
     # ---- account management (manager) ---------------------------------------
     def add_user(self, email: str, role: str, by: int | None = None, member_id: int | None = None,
@@ -182,7 +251,8 @@ class AuthService:
             raise ValueError(f"role must be one of {', '.join(ROLES)}")
         if "active" in changes and changes["active"] is not None:
             changes["active"] = int(bool(changes["active"]))
-        changes = {k: v for k, v in changes.items() if v is not None}
+        # None means "leave as it is", except member_id, where an explicit None unlinks.
+        changes = {k: v for k, v in changes.items() if v is not None or k == "member_id"}
         self.users.update_user(user_id, **changes)
         if changes.get("active") == 0:
             self.users.delete_sessions_for(user_id)  # disabling signs them out everywhere

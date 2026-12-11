@@ -46,6 +46,7 @@ class BasketApplication:
         self.db.reset()
         self.db.load_clean_dataframe(clean)
         self.db.load_rejected(cleaner.rejected)
+        self.repo.restore_account_members()
         self.algorithms.invalidate()
         self.last_cleaning_report = report
         return report

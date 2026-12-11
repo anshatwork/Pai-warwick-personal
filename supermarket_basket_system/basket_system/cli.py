@@ -23,11 +23,14 @@ from pathlib import Path
 import pandas as pd
 
 from .app import BasketApplication
-from .auth import AuthService
+from .auth import AuthService, normalise_email
 from .config import AppConfig
 from .data_cleaner import DataCleaner
+from .data_fixes import DataFixService
+from .deals import DealEngine, prepare_deal
 from .mailer import mailer_from_env
-from .repository import RecordNotFoundError, UserRepository
+from .placement import LayoutAdvisor
+from .repository import DealRepository, RecordNotFoundError, UserRepository
 from .structures import RANKINGS
 from .ui_cli import UserInterface
 
@@ -174,6 +177,67 @@ def build_parser() -> argparse.ArgumentParser:
     users.add_parser("seed-customers", help="give every member a member<ID>@example.com account")
     u = users.add_parser("token", help="print a session token for an account (for scripts)")
     u.add_argument("email")
+    u = users.add_parser("set", help="change an account's role, email or member, or disable it")
+    u.add_argument("email")
+    u.add_argument("--role", choices=["customer", "staff", "manager"])
+    u.add_argument("--new-email")
+    u.add_argument("--member", type=_positive, help="link this member number")
+    u.add_argument("--unlink", action="store_true", help="remove the member number")
+    u.add_argument("--disable", action="store_true")
+    u.add_argument("--enable", action="store_true")
+    u = users.add_parser("member", help="a customer claims member N, or joins as a new member if N is left out")
+    u.add_argument("email")
+    u.add_argument("member", type=_positive, nargs="?")
+
+    p = command("audit", "who changed what, newest first")
+    p.add_argument("-k", type=_positive, default=50, help="entries to show (default 50)")
+
+    # ---- fixing malformed data (docs/ROLES_LOGIN_DEALS.md section 3)
+    p = command("issues", "rows the last import rejected", table=True)
+    p.add_argument("--status", choices=["open", "fixed", "discarded"], default="open")
+    p = command("fix-row", "add a rejected row with corrected values")
+    p.add_argument("row", type=int)
+    p.add_argument("member", type=_positive)
+    p.add_argument("date", type=_iso_date)
+    p.add_argument("item")
+    p.add_argument("--quantity", type=_positive, default=1)
+    p = command("discard-row", "mark a rejected row as discarded")
+    p.add_argument("row", type=int)
+    p = command("similar-items", "item names that look like duplicates", table=True)
+    p.add_argument("--min-similarity", type=float, default=0.85)
+    p = command("merge", "move every line of SOURCE onto TARGET and delete SOURCE")
+    p.add_argument("source")
+    p.add_argument("target")
+    p.add_argument("--yes", action="store_true", help="required: confirms the merge")
+
+    # ---- deals (section 4)
+    p = command("deals", "suggest, publish and manage deals")
+    deals = p.add_subparsers(dest="deals_command", metavar="action", required=True)
+    d = deals.add_parser("suggest", help="deal suggestions from the graph")
+    d.add_argument("--kind", choices=["bundle", "slow_mover", "winback"], default="bundle")
+    d.add_argument("-k", type=_positive, default=10)
+    d = deals.add_parser("list", help="published deals")
+    d.add_argument("--status", choices=["active", "paused", "ended"], default="active")
+    d = deals.add_parser("publish", help="publish a deal")
+    d.add_argument("kind", choices=["bundle", "slow_mover", "winback"])
+    d.add_argument("target", help="the discounted item")
+    d.add_argument("--trigger", help="the item that unlocks it (bundle, slow_mover)")
+    d.add_argument("--discount", type=_positive, required=True, help="percent off, 1-90")
+    d.add_argument("--title")
+    d = deals.add_parser("set", help="pause, end or resume a deal, or change its discount")
+    d.add_argument("deal", type=int)
+    d.add_argument("--status", choices=["active", "paused", "ended"])
+    d.add_argument("--discount", type=_positive)
+    d = deals.add_parser("for-member", help="live deals ranked for one member")
+    d.add_argument("member", type=_positive)
+    d.add_argument("-k", type=_positive, default=5)
+
+    # ---- store layout (section 5)
+    p = command("layout", "which items to shelve together: zones, pairs and anchors")
+    p.add_argument("--min-co", type=_positive, default=20, help="fewest shared baskets (default 20)")
+    p.add_argument("--min-lift", type=float, default=1.1)
+    p.add_argument("--zone-size", type=int, default=6, help="most items in a zone (default 6)")
+    p.add_argument("-k", type=_positive, default=10, help="pairs to show")
     return parser
 
 
@@ -279,14 +343,124 @@ def _user(app: BasketApplication, args: argparse.Namespace, out: Printer) -> Non
         out(pd.DataFrame(rows).to_string(index=False) if rows else "(no accounts)")
     elif args.user_command == "seed-customers":
         out(f"Created {auth.seed_customers()} customer accounts.")
-    else:
+    elif args.user_command == "token":
         out(auth.issue_session(args.email).token)
+    else:
+        user = auth.users.find_user_by_email(normalise_email(args.email))
+        if user is None:
+            raise RecordNotFoundError(f"No account for {args.email}")
+        if args.user_command == "member":
+            user = auth.choose_member(user, args.member)
+            out(f"{user['email']} is member {user['member_id']}.")
+            return
+        if args.disable and args.enable:
+            raise ValueError("Use --disable or --enable, not both")
+        if args.member and args.unlink:
+            raise ValueError("Use --member or --unlink, not both")
+        changes = {"role": args.role, "email": normalise_email(args.new_email) if args.new_email else None,
+                   "active": False if args.disable else True if args.enable else None}
+        if args.member or args.unlink:
+            changes["member_id"] = args.member  # None with --unlink
+        auth.users.update_user(user["user_id"], **{k: v for k, v in changes.items()
+                                                    if v is not None or k == "member_id"})
+        if args.disable:
+            auth.users.delete_sessions_for(user["user_id"])
+        auth.audit(None, "UPDATE_USER", f"user_id={user['user_id']} via CLI")
+        user = auth.users.get_user(user["user_id"])
+        out(f"{user['email']}: role={user['role']} member={user['member_id']} active={bool(user['active'])}")
+
+
+def _manage(app: BasketApplication, args: argparse.Namespace, out: Printer) -> bool:
+    """Manager commands for data fixes, deals and layout. The CLI needs no
+    sign-in (whoever runs it can edit the database file); its writes are
+    audited with no user. Returns False if the command is not one of them."""
+    repo, auth = app.repo, AuthService(UserRepository(app.db), mailer_from_env())
+    deal_repo, fixes = DealRepository(app.db), DataFixService(app.repo)
+
+    def table(rows: list[dict] | pd.DataFrame) -> None:
+        df = pd.DataFrame(rows)
+        out("(no rows)" if df.empty else df.to_string(index=False))
+        if getattr(args, "save", False) and not df.empty:
+            out(f"saved {app.exporter.to_csv(df, args.command.replace('-', '_'))}")
+
+    if args.command == "issues":
+        counts = repo.rejected_counts()
+        out(f"open {counts['open']}, fixed {counts['fixed']}, discarded {counts['discarded']}")
+        table(repo.rejected_rows(args.status))
+    elif args.command == "fix-row":
+        tx = fixes.fix_rejected(args.row, args.member, args.date, args.item, args.quantity)
+        auth.audit(None, "FIX_REJECTED_ROW", f"row={args.row} -> tx={tx} via CLI")
+        out(f"Added as basket {tx}.")
+    elif args.command == "discard-row":
+        repo.get_rejected(args.row)
+        fixes.discard_rejected(args.row)
+        auth.audit(None, "DISCARD_REJECTED_ROW", f"row={args.row} via CLI")
+        out("Discarded.")
+    elif args.command == "similar-items":
+        table(fixes.similar_items(args.min_similarity))
+    elif args.command == "merge":
+        if not args.yes:
+            raise ValueError("merge needs --yes to confirm; it cannot be undone")
+        moved = repo.merge_items(args.source, args.target)
+        auth.audit(None, "MERGE_ITEMS", f"{args.source!r} -> {args.target!r} lines={moved} via CLI")
+        out(f"Moved {moved} basket lines.")
+    elif args.command == "deals":
+        _deals(app, args, out, auth, deal_repo, table)
+    elif args.command == "layout":
+        report = LayoutAdvisor(app.algorithms.graph).report(args.min_co, args.min_lift, args.zone_size, args.k)
+        out(f"{report['candidate_links']} pairs, {len(report['zones'])} zones covering "
+            f"{report['items_in_zones']} of {report['items']} items ({report['baskets']} baskets)")
+        out("\nAnchors")
+        table(report["anchors"])
+        out("\nZones")
+        table([{"zone": z["zone"], "mean_lift": z["mean_lift"], "items": ", ".join(z["items"])}
+               for z in report["zones"]])
+        out("\nStrongest pairs")
+        table(report["pairs"])
+    else:
+        return False
+    app.algorithms.invalidate()  # fixes and merges change baskets
+    return True
+
+
+def _deals(app, args, out, auth, deal_repo, table) -> None:
+    engine = DealEngine(app.algorithms.graph, app.repo)
+    if args.deals_command == "suggest":
+        table([{k: v for k, v in d.items() if k != "why"} for d in engine.suggestions(args.kind, args.k)])
+    elif args.deals_command == "list":
+        table(deal_repo.list_deals(args.status))
+    elif args.deals_command == "publish":
+        deal = prepare_deal(args.kind, args.target, args.discount, set(app.repo.item_names()),
+                            args.trigger, args.title)
+        deal_id = deal_repo.create_deal(deal, None, auth.now())
+        auth.audit(None, "PUBLISH_DEAL", f"deal={deal_id} {deal['title']!r} via CLI")
+        out(f"Published deal {deal_id}: {deal['title']}")
+    elif args.deals_command == "set":
+        if args.status is None and args.discount is None:
+            raise ValueError("Give --status and/or --discount")
+        if args.discount is not None and args.discount > 90:
+            raise ValueError("Discount must be from 1 to 90 percent")
+        deal_repo.update_deal(args.deal, args.status, args.discount)
+        auth.audit(None, "UPDATE_DEAL", f"deal={args.deal} status={args.status} discount={args.discount} via CLI")
+        deal = deal_repo.get_deal(args.deal)
+        out(f"Deal {deal['deal_id']}: {deal['status']}, {deal['discount_pct']}% off")
+    else:
+        if not app.repo.member_item_counts(args.member)[0]:
+            raise RecordNotFoundError(f"Member {args.member} has no baskets")
+        table([{k: d[k] for k in ("deal_id", "title", "relevance", "reason")}
+               for d in engine.for_member(args.member, deal_repo.list_deals("active"), args.k)])
 
 
 def dispatch(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
     """Runs one parsed command. Raises ValueError etc.; main() turns those into exit codes."""
     if args.command == "user":
         _user(app, args, out)
+        return
+    if args.command == "audit":
+        rows = UserRepository(app.db).audit_entries(args.k)
+        for row in rows:  # CLI changes have no signed-in user
+            row["user_id"], row["email"] = row["user_id"] or "-", row["email"] or "CLI"
+        out(pd.DataFrame(rows).to_string(index=False) if rows else "(no entries)")
         return
     if args.command == "import":
         for key, value in app.import_csv(args.csv).as_dict().items():
@@ -314,7 +488,7 @@ def dispatch(app: BasketApplication, args: argparse.Namespace, out: Printer) -> 
         else:
             for name, df in app.full_report().items():
                 out(f"saved {app.exporter.to_csv(df, name)}")
-    else:
+    elif not _manage(app, args, out):
         _edit(app, args, out)
 
 

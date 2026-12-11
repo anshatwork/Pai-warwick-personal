@@ -33,5 +33,10 @@ def google_client_id() -> str | None:
     return os.environ.get("BASKET_GOOGLE_CLIENT_ID", "").strip() or None
 
 
+def mock_login_enabled() -> bool:
+    """BASKET_MOCK_LOGIN=1 turns on demo sign-in as any role or member. Never on a real server."""
+    return os.environ.get("BASKET_MOCK_LOGIN", "").strip().lower() in {"1", "true", "yes"}
+
+
 def session_days() -> int:
     return int(os.environ.get("BASKET_SESSION_DAYS", "7"))
