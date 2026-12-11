@@ -11,7 +11,7 @@ DataFrames (``pd.read_sql_query``) so they can be shown, charted or exported.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -44,28 +44,51 @@ class BasketRepository:
     # =====================================================================
     # READ / SEARCH
     # =====================================================================
-    @staticmethod
-    def _where(member_id: int | None = None, item: str | None = None,
+    # Basket size of the row's basket, found through the basket_items primary
+    # key (transaction_id, item_id): O(log n + b) per basket, no full scan.
+    _BASKET_SIZE = "(SELECT COUNT(*) FROM basket_items s WHERE s.transaction_id = t.transaction_id)"
+
+    @classmethod
+    def _where(cls, member_id: int | None = None, item: str | None = None,
                start: date | str | None = None, end: date | str | None = None,
                min_size: int | None = None, max_size: int | None = None,
                month: int | None = None, year: int | None = None) -> tuple[str, list]:
-        """Build a WHERE clause for v_basket_lines from optional filters.
+        """Build a WHERE clause over transactions t / basket_items bi.
 
+        Every condition is written so SQLite can use an index ("sargable"):
+          member      t.member_id = ?            -> UNIQUE(member_id, purchase_date) index
+          date range  t.purchase_date >= / <= ?  -> idx_transactions_date
+          year        a date range, not strftime('%Y', ...) = ?, which hides the column
+          month       substr(t.purchase_date, 6, 2) = ?  -> idx_transactions_month,
+                      an index on that exact expression
+          item        bi.item_id IN (item ids whose name matches) -> idx_basket_items_item;
+                      the LIKE '%text%' only scans the small items table
+        Basket size has no index (it is computed per basket), so a size-only
+        filter still reads every basket once.
         The clause is assembled from fixed fragments; user values only ever
         go into the parameter list, so this is injection-safe [R7].
         """
-        conditions = [  # (SQL fragment, value); a condition is used only when its value is given
-            ("member_id = ?", None if member_id is None else int(member_id)),
-            ("item_name LIKE ?", f"%{DataCleaner.normalise_item(item)}%" if item else None),
-            ("purchase_date >= ?", str(start) if start else None),
-            ("purchase_date <= ?", str(end) if end else None),
-            ("basket_size >= ?", None if min_size is None else int(min_size)),
-            ("basket_size <= ?", None if max_size is None else int(max_size)),
-            ("CAST(strftime('%m', purchase_date) AS INTEGER) = ?", None if month is None else int(month)),
-            ("CAST(strftime('%Y', purchase_date) AS INTEGER) = ?", None if year is None else int(year)),
-        ]
-        clauses = [sql for sql, value in conditions if value is not None]
-        params = [value for _, value in conditions if value is not None]
+        conditions: list[tuple[str, list]] = []  # (SQL fragment, its parameters)
+        if member_id is not None:
+            conditions.append(("t.member_id = ?", [int(member_id)]))
+        if item:
+            conditions.append(("bi.item_id IN (SELECT item_id FROM items WHERE item_name LIKE ?)",
+                               [f"%{DataCleaner.normalise_item(item)}%"]))
+        if start:
+            conditions.append(("t.purchase_date >= ?", [str(start)]))
+        if end:
+            conditions.append(("t.purchase_date <= ?", [str(end)]))
+        if year is not None:
+            conditions.append(("t.purchase_date >= ? AND t.purchase_date < ?",
+                               [f"{int(year):04d}-01-01", f"{int(year) + 1:04d}-01-01"]))
+        if month is not None:
+            conditions.append(("substr(t.purchase_date, 6, 2) = ?", [f"{int(month):02d}"]))
+        if min_size is not None:
+            conditions.append((f"{cls._BASKET_SIZE} >= ?", [int(min_size)]))
+        if max_size is not None:
+            conditions.append((f"{cls._BASKET_SIZE} <= ?", [int(max_size)]))
+        clauses = [sql for sql, _ in conditions]
+        params = [value for _, values in conditions for value in values]
         return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
     def filter_lines(self, member_id: int | None = None, item: str | None = None,
@@ -73,11 +96,19 @@ class BasketRepository:
                      min_size: int | None = None, max_size: int | None = None,
                      month: int | None = None, year: int | None = None,
                      limit: int | None = 1000, offset: int = 0) -> pd.DataFrame:
-        """Filter basket lines by any combination of criteria, one page at a time."""
+        """Filter basket lines by any combination of criteria, one page at a time.
+
+        Returns the same columns as the v_basket_lines view, but queries the
+        tables directly: the view computes basket_size with a window function
+        over *every* line first, so no filter on it could use an index."""
         where, params = self._where(member_id, item, start, end, min_size, max_size, month, year)
-        sql = "SELECT * FROM v_basket_lines" + where
+        sql = (f"SELECT t.transaction_id, t.member_id, t.purchase_date, i.item_name, bi.quantity, "
+               f"{self._BASKET_SIZE} AS basket_size "
+               "FROM transactions t "
+               "JOIN basket_items bi ON bi.transaction_id = t.transaction_id "
+               "JOIN items i ON i.item_id = bi.item_id" + where)
         # transaction_id breaks ties so every page has a stable, repeatable order.
-        sql += " ORDER BY purchase_date, member_id, transaction_id, item_name"
+        sql += " ORDER BY t.purchase_date, t.member_id, t.transaction_id, i.item_name"
         if limit or offset:
             sql += " LIMIT ? OFFSET ?"  # SQLite needs a LIMIT before OFFSET; -1 means no limit
             params += [int(limit) if limit else -1, int(offset)]
@@ -86,7 +117,9 @@ class BasketRepository:
     def count_lines(self, **filters) -> int:
         """Number of lines matching the same filters as filter_lines (for paging)."""
         where, params = self._where(**filters)
-        return int(self.conn.execute(f"SELECT COUNT(*) FROM v_basket_lines{where}", params).fetchone()[0])
+        sql = ("SELECT COUNT(*) FROM transactions t "
+               f"JOIN basket_items bi ON bi.transaction_id = t.transaction_id{where}")
+        return int(self.conn.execute(sql, params).fetchone()[0])
 
     def get_basket(self, transaction_id: int) -> pd.DataFrame:
         df = self._df("SELECT * FROM v_basket_lines WHERE transaction_id = ?", (int(transaction_id),))
@@ -96,16 +129,25 @@ class BasketRepository:
 
     @staticmethod
     def normalise_date(value: date | str) -> str:
-        """The form dates are stored in: 'YYYY-MM-DD'."""
-        return str(pd.to_datetime(value).date())
+        """The stored form, 'YYYY-MM-DD'. Only ISO dates are accepted: a string
+        like '01-02-2015' is rejected rather than guessed, because the CSV is
+        day-first but a general parser reads it month-first (2015-01-02)."""
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        try:
+            return date.fromisoformat(str(value).strip()).isoformat()
+        except ValueError:
+            raise ValueError(f"Dates must be YYYY-MM-DD, got '{value}'") from None
 
-    def basket_item_names(self, transaction_id: int | None) -> set[str]:
-        """The set of item names in a basket (empty if there is no such basket)."""
-        if transaction_id is None:
-            return set()
-        return {r[0] for r in self.conn.execute(
-            "SELECT i.item_name FROM basket_items bi JOIN items i ON i.item_id = bi.item_id "
-            "WHERE bi.transaction_id = ?", (int(transaction_id),))}
+    @staticmethod
+    def _member(member_id: int) -> int:
+        """Member numbers are positive whole numbers, as the cleaner requires."""
+        value = int(member_id)
+        if value < 1:
+            raise ValueError(f"Member number must be a positive whole number, got {member_id}")
+        return value
 
     def find_transaction_id(self, member_id: int, purchase_date: str) -> int | None:
         row = self.conn.execute(
@@ -121,6 +163,21 @@ class BasketRepository:
                 "JOIN items i ON i.item_id = bi.item_id"):
             baskets.setdefault(tx, set()).add(name)
         return baskets
+
+    def member_profile(self, member_id: int) -> pd.DataFrame:
+        """One member's derived facts from v_member_profile, plus their most
+        bought items. Raises RecordNotFoundError for an unknown member."""
+        profile = self._df("SELECT * FROM v_member_profile WHERE member_id = ?", (int(member_id),))
+        if profile.empty:
+            raise RecordNotFoundError(f"No member {member_id}")
+        favourites = self._df(
+            """SELECT i.item_name FROM basket_items bi
+               JOIN transactions t ON t.transaction_id = bi.transaction_id
+               JOIN items i ON i.item_id = bi.item_id
+               WHERE t.member_id = ?
+               GROUP BY i.item_id ORDER BY COUNT(*) DESC, i.item_name LIMIT 3""", (int(member_id),))
+        profile["top_items"] = ", ".join(favourites["item_name"])
+        return profile
 
     def item_names(self) -> list[str]:
         return [r[0] for r in self.conn.execute("SELECT item_name FROM items ORDER BY item_name")]
@@ -138,17 +195,39 @@ class BasketRepository:
             (f"%{escaped}%", f"{escaped}%", int(limit)))
         return [r[0] for r in rows]
 
+    @staticmethod
+    def _single_select(sql: str) -> str:
+        stripped = sql.strip().rstrip(";")
+        if ";" in stripped:
+            raise ValueError("Only a single statement is allowed")
+        if not stripped.lower().startswith(("select", "with")):
+            raise ValueError("Only SELECT / WITH queries are allowed here")
+        return stripped
+
+    def explain(self, sql: str, params: tuple | list = ()) -> pd.DataFrame:
+        """SQLite's plan for a SELECT, without running it: one row per step,
+        e.g. 'SEARCH t USING INDEX idx_transactions_date (purchase_date>?)'
+        (index used) or 'SCAN bi' (every row read) [R7]."""
+        stripped = self._single_select(sql)
+        try:
+            rows = self.conn.execute("EXPLAIN QUERY PLAN " + stripped, list(params)).fetchall()
+        except sqlite3.Error as exc:
+            raise ValueError(f"Query failed: {exc}") from exc
+        return pd.DataFrame([(r[0], r[1], r[3]) for r in rows], columns=["id", "parent", "detail"])
+
+    def filter_plan(self, **filters) -> pd.DataFrame:
+        """The plan filter_lines would use for these filters (for the report)."""
+        where, params = self._where(**filters)
+        return self.explain("SELECT * FROM transactions t "
+                            "JOIN basket_items bi ON bi.transaction_id = t.transaction_id" + where, params)
+
     def run_select(self, sql: str, params: tuple = ()) -> pd.DataFrame:
         """Run a user-supplied *read-only* query.
 
         ``PRAGMA query_only`` makes SQLite itself reject any write, which is a
         stronger guard than checking the text of the query [R7].
         """
-        stripped = sql.strip().rstrip(";")
-        if ";" in stripped:
-            raise ValueError("Only a single statement is allowed")
-        if not stripped.lower().startswith(("select", "with")):
-            raise ValueError("Only SELECT / WITH queries are allowed here")
+        stripped = self._single_select(sql)
         self.conn.execute("PRAGMA query_only = ON")
         try:
             return self._df(stripped, params)
@@ -241,6 +320,7 @@ class BasketRepository:
         """
         if quantity < 1:
             raise ValueError("Quantity must be at least 1")
+        member_id = self._member(member_id)
         purchase_date = self.normalise_date(purchase_date)
         with self.conn:
             self.conn.execute("INSERT OR IGNORE INTO members(member_id) VALUES (?)", (int(member_id),))
@@ -299,15 +379,14 @@ class BasketRepository:
                                     (int(transaction_id), self._item_id(item)))
             if cur.rowcount == 0:
                 raise RecordNotFoundError("That item is not in that basket")
-            # A basket with no items is meaningless: remove it too.
-            self.conn.execute(
-                "DELETE FROM transactions WHERE transaction_id = ? AND NOT EXISTS "
-                "(SELECT 1 FROM basket_items WHERE transaction_id = ?)",
-                (int(transaction_id), int(transaction_id)))
+            # An emptied basket, and a member left with no baskets, are removed by
+            # the triggers in sql/schema.sql.
         self.logger.action(f"DELETE item='{item}' from tx={transaction_id}")
 
     def delete_basket(self, transaction_id: int) -> None:
-        with self.conn:  # basket_items rows go too, via ON DELETE CASCADE [R8]
+        # basket_items rows go via ON DELETE CASCADE [R8]; a member left with no
+        # baskets goes via the trg_drop_member_without_baskets trigger.
+        with self.conn:
             cur = self.conn.execute("DELETE FROM transactions WHERE transaction_id = ?",
                                     (int(transaction_id),))
         if cur.rowcount == 0:
