@@ -48,16 +48,24 @@ Two ways in, both ending in the same opaque session token (`Authorization: Beare
 **Sessions** are random 32-byte tokens; only their SHA-256 hash is stored, so a leaked database does not leak live
 sessions. They expire after 7 days (`BASKET_SESSION_DAYS`) and `POST /api/auth/logout` revokes one.
 
-**Who gets in?** A verified email that matches a user row signs in as that user. An unknown email that matches no
-user becomes a new `customer` with a fresh `member_id` (self sign-up). Staff and manager accounts are only created by a
-manager (or the bootstrap list), never by signing up. A disabled user cannot sign in and their sessions stop working.
+**How accounts are linked.** The verified email address (lower-cased) is the only identity. An emailed code and Google
+sign-in with the same address reach the same account; Google must report the address as verified. A disabled account
+cannot sign in. Staff and manager accounts are created by a manager (or the bootstrap list), never by signing up.
+
+**Choosing a member number.** An unknown email becomes a customer with no member number, and is asked once to either:
+
+* **claim an existing number** that no real account holds (the unused `member<ID>@example.com` placeholder is removed), or
+* **join as a new member**: the next free number is added to the `members` directory (and re-added after a CSV re-import).
+
+**Trade-off.** The data has no emails, so nothing proves a shopper owns a number: anyone can claim an unclaimed one and
+see its purchase history. Limits: one choice per account, audited, and a manager can unlink it. A real shop would require
+proof (a code printed on the loyalty card, or staff approval).
 
 ### Matching emails to the dataset's members
 
-The CSV has member numbers but no emails. `python main.py user seed-customers` gives every member a synthetic address,
-`member<ID>@example.com`. `example.com` is reserved by RFC 2606, so codes "sent" to them can never reach a real
-person. A manager can then change any customer's email to a real one (`PATCH /api/users/{id}`), which is how a real
-shopper would claim their member number.
+The CSV has member numbers but no emails. `python main.py user seed-customers` gives every member a placeholder,
+`member<ID>@example.com` (`example.com` is reserved by RFC 2606, so nothing sent to it reaches a real person). A manager
+can also set a customer's real email (`PATCH /api/users/{id}`).
 
 ## 3. Fixing malformed data (manager)
 

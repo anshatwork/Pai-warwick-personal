@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useAuth } from "./auth";
 import TopBar from "./components/TopBar";
 import BasketLab from "./pages/BasketLab";
+import ChooseMember from "./pages/ChooseMember";
 import Data from "./pages/Data";
 import Deals from "./pages/Deals";
 import Insights from "./pages/Insights";
@@ -30,6 +31,7 @@ export default function App() {
   if (auth.status === "loading") return <p className="muted" style={{ padding: 24 }}>Checking your sign-in…</p>;
   if (auth.status === "signed-out") return <Login />;
   if (!allowed) return null;
+  if (auth.user.role === "customer" && auth.user.member_id === null) return <ChooseMember />;
 
   return (
     <div className="shell">

@@ -129,6 +129,11 @@ function People() {
                           <button type="button" className="btn btn-ghost btn-small" onClick={() => update(u, { active: !u.active })}>
                             {u.active ? "Disable" : "Enable"}
                           </button>
+                          {u.role === "customer" && u.member_id !== null && (
+                            <button type="button" className="btn btn-ghost btn-small" onClick={() => update(u, { member_id: null })}>
+                              Unlink member
+                            </button>
+                          )}
                           {u.role === "staff" && (
                             <button type="button" className="btn btn-ghost btn-small" onClick={() => update(u, { role: "manager" })}>
                               Make manager

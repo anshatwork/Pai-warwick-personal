@@ -120,6 +120,7 @@
 - Customers see only their own member number's data (`/me/*`). Staff see the dashboards and can record a sale. Managers can change existing data, reload the CSV, manage staff, publish deals and see layout insights.
 - **Sign-in without passwords.** A 6-digit code from `secrets`, stored only as a salted SHA-256 hash, valid 10 minutes, 5 tries; or a Google ID token checked for audience, issuer and expiry. Sessions are random tokens stored hashed, so they can be revoked at once (sign-out, disabling staff). *Rejected:* passwords (storage, resets and strength rules to get right) and JWTs (cannot be revoked without a deny-list).
 - **Members to emails.** The data has no emails, so `user seed-customers` gives each member `member<ID>@example.com`, a domain reserved by RFC 2606, so no code can reach a real person by mistake. A manager can replace it with a real address.
+- **Linking.** The verified email is the identity, so an emailed code and Google sign-in reach the same account. A new shopper chooses once: claim an unclaimed member number, or join the member directory with a new one. *Limitation:* nothing proves ownership of a number, so a claim could expose someone else's history; it is audited and a manager can unlink it. A real shop would require proof, such as a code on the loyalty card.
 - Account, deal and audit tables survive a CSV re-import; basket tables are rebuilt.
 
 ---
@@ -375,7 +376,7 @@ Strongest pairs: citrus fruit + specialty chocolate (21 baskets, lift 1.654), be
 
 **Added 2026-12-11.** **Added 2026-12-11: AI-drafted notes (Claude Code). Facts and numbers are from runs on `Supermarket_dataset_PAI.csv`; rewrite in your own words before submitting.**
 
-- `python -m pytest -q`: **230 passed** (11 December 2026, on branch `feat/frontend-layout-insights` after merging `main`), plus `ruff check .`, `npm run build`, `scripts/smoke_test.sh` and `scripts/cli_smoke.sh`.
+- `python -m pytest -q`: **234 passed** (11 December 2026, on branch `feat/frontend-layout-insights` after merging `main`), plus `ruff check .`, `npm run build`, `scripts/smoke_test.sh` and `scripts/cli_smoke.sh`.
 - Each role was tested: anonymous calls get **401**, a customer calling a staff route gets **403**, staff fixing data get **403**, a disabled account's session stops working at once.
 - Hand-worked expected values: the deal and layout tests use tiny baskets whose lift and confidence can be checked on paper (`tests/test_deals.py`, `tests/test_placement.py`).
 - Manual browser checks against a scratch copy of the real data: email-code sign-in as manager and as a seeded customer, publishing deals, fixing a rejected row (loaded from the synthetic sample, which has bad rows), the Layout page at 1024 px and 375 px.

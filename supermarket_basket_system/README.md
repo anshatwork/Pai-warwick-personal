@@ -89,6 +89,11 @@ python main.py user seed-customers                       # member<ID>@example.co
 python main.py user token you@example.org                # a session token for scripts and curl
 ```
 
+A new shopper picks a member number once (`POST /auth/member`): an existing unclaimed one, or a new one.
+
+**Setting up email and Google sign-in:** copy `.env.example` to `.env` (ignored by Git), fill it in and start the API with
+`uvicorn api.main:app --env-file .env`. The command-line tools do not read `.env`.
+
 With no `BASKET_SMTP_HOST` set, codes are written to the server log instead of emailed. Sign-in variables: `BASKET_SMTP_HOST`,
 `BASKET_SMTP_PORT`, `BASKET_SMTP_USER`, `BASKET_SMTP_PASSWORD`, `BASKET_SMTP_FROM`, `BASKET_GOOGLE_CLIENT_ID`,
 `BASKET_MANAGER_EMAILS`, `BASKET_SESSION_DAYS`.

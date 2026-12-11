@@ -209,6 +209,10 @@ class AuthConfig(BaseModel):
     google_client_id: str | None
 
 
+class MemberChoice(BaseModel):
+    member_id: int | None = Field(None, ge=1, description="existing member number; leave out for a new one")
+
+
 class NewUser(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     role: Role = "staff"

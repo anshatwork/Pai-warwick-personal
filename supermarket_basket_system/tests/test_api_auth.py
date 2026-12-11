@@ -90,3 +90,17 @@ def test_google_route(tmp_path, monkeypatch):
         lambda token, cid: {"email": "g@mail.test", "email_verified": "true", "name": "G"})
     body = client.post("/api/auth/google", json={"id_token": "x" * 20}).json()
     assert body["user"]["email"] == "g@mail.test" and body["user"]["display_name"] == "G"
+
+
+def test_choose_member_route(client):
+    config = client.app.dependency_overrides[get_config]()
+    shopper = client_for(config, role=None)
+    shopper.post("/api/auth/otp/request", json={"email": "s@mail.test"})
+    session = shopper.post("/api/auth/otp/verify", json={"email": "s@mail.test", "code": code_in(shopper)}).json()
+    shopper.headers["Authorization"] = f"Bearer {session['token']}"
+    assert shopper.get("/api/me/deals").status_code == 404                   # no member yet
+    assert shopper.post("/api/auth/member", json={"member_id": 999}).status_code == 404
+    assert shopper.post("/api/auth/member", json={"member_id": 1}).json()["member_id"] == 1
+    assert shopper.post("/api/auth/member", json={}).status_code == 409      # already chosen
+    assert shopper.get("/api/me/profile").json()["baskets"] == 2
+    assert client.post("/api/auth/member", json={}).status_code == 409       # managers have none

@@ -7,9 +7,12 @@ Rules (docs/ROLES_LOGIN_DEALS.md):
     with at most 5 wrong guesses. A new request replaces the old code.
   * A session token is 32 random bytes; only its SHA-256 hash is stored, so a
     copy of the database cannot be used to sign in.
-  * Signing in with an unknown email creates a customer with a new member
-    number. Staff and managers are only created by a manager, or by the
-    BASKET_MANAGER_EMAILS bootstrap list.
+  * The verified email is the identity: the emailed code and Google sign-in
+    with the same address reach the same account.
+  * Signing in with an unknown email creates a customer with no member number.
+    They then choose once: claim an existing member number that nobody else
+    holds, or be added to the member directory with a new one. Staff and
+    managers are only created by a manager, or by BASKET_MANAGER_EMAILS.
 
 Time and space: every operation is a constant number of indexed lookups,
 O(log n) in the number of users / sessions (SQLite B-tree indexes).
@@ -133,8 +136,7 @@ class AuthService:
         user = self.users.find_user_by_email(email)
         if user is None:
             role = "manager" if email in self.manager_emails else "customer"
-            member = self.users.next_member_id() if role == "customer" else None
-            user_id = self.users.create_user(email, role, self.now(), member_id=member, display_name=name)
+            user_id = self.users.create_user(email, role, self.now(), display_name=name)
             user = self.users.get_user(user_id)
         elif user["role"] != "manager" and email in self.manager_emails:
             self.users.update_user(user["user_id"], role="manager")
@@ -161,6 +163,29 @@ class AuthService:
             raise RecordNotFoundError(f"No account for {email}")
         return self._sign_in(email)
 
+    # ---- choosing a member number (customer, once) ---------------------------
+    def choose_member(self, user: dict, member_id: int | None = None) -> dict:
+        """Claim ``member_id``, or with None add a new member to the directory.
+
+        Nothing proves a shopper owns an existing number (the data has no
+        emails), so a claim is allowed once per account, only for a number with
+        no real account behind it, and is audited; a manager can unlink it.
+        """
+        if user["role"] != "customer":
+            raise RecordConflictError("Only customer accounts have a member number")
+        if user["member_id"] is not None:
+            raise RecordConflictError("This account already has a member number")
+        new = member_id is None
+        if new:
+            member_id = self.users.next_member_id()
+        elif not self.users.member_exists(member_id):
+            raise RecordNotFoundError(f"There is no member {member_id}")
+        self.users.link_member(user["user_id"], member_id, synthetic_email(member_id))
+        self.users.add_member(member_id)
+        self.users.add_audit(self.now(), user["user_id"], "NEW_MEMBER" if new else "CLAIM_MEMBER",
+                             f"member={member_id}")
+        return self.users.get_user(user["user_id"])
+
     # ---- account management (manager) ---------------------------------------
     def add_user(self, email: str, role: str, by: int | None = None, member_id: int | None = None,
                  display_name: str | None = None) -> dict:
@@ -182,7 +207,8 @@ class AuthService:
             raise ValueError(f"role must be one of {', '.join(ROLES)}")
         if "active" in changes and changes["active"] is not None:
             changes["active"] = int(bool(changes["active"]))
-        changes = {k: v for k, v in changes.items() if v is not None}
+        # None means "leave as it is", except member_id, where an explicit None unlinks.
+        changes = {k: v for k, v in changes.items() if v is not None or k == "member_id"}
         self.users.update_user(user_id, **changes)
         if changes.get("active") == 0:
             self.users.delete_sessions_for(user_id)  # disabling signs them out everywhere

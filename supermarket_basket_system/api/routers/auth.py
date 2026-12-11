@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from basket_system.auth import AuthError, AuthService, RateLimitedError
 from basket_system.google_auth import verify_id_token
+from basket_system.repository import RecordConflictError, RecordNotFoundError
 
 from ..auth import bearer_token, current_user, get_auth
-from ..schemas import AuthConfig, CodeIn, EmailIn, GoogleIn, SessionOut, User
+from ..schemas import AuthConfig, CodeIn, EmailIn, GoogleIn, MemberChoice, SessionOut, User
 from ..settings import google_client_id
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -63,6 +64,18 @@ def google(body: GoogleIn, auth: AuthService = Depends(get_auth), verify=Depends
 @router.get("/me", response_model=User)
 def me(user: dict = Depends(current_user)) -> dict:
     return user
+
+
+@router.post("/member", response_model=User)
+def choose_member(body: MemberChoice, user: dict = Depends(current_user),
+                  auth: AuthService = Depends(get_auth)) -> dict:
+    """A new shopper claims an existing member number, or gets a new one."""
+    try:
+        return auth.choose_member(user, body.member_id)
+    except RecordNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RecordConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

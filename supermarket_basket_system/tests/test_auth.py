@@ -10,7 +10,7 @@ from basket_system.auth import AuthError, AuthService, RateLimitedError, has_rol
 from basket_system.database import DatabaseManager
 from basket_system.google_auth import check_claims
 from basket_system.mailer import ConsoleMailer
-from basket_system.repository import RecordConflictError, UserRepository
+from basket_system.repository import RecordConflictError, RecordNotFoundError, UserRepository
 from tests.conftest import ROOT
 
 
@@ -48,7 +48,7 @@ def test_code_signs_in_once_and_unknown_email_becomes_customer(setup):
     auth, mailer, _ = setup
     auth.request_code("  New.Shopper@Mail.test ")
     session = auth.verify_code("new.shopper@mail.test", last_code(mailer))
-    assert session.user["role"] == "customer" and session.user["member_id"] == 1
+    assert session.user["role"] == "customer" and session.user["member_id"] is None  # chosen next
     assert auth.user_for_token(session.token)["email"] == "new.shopper@mail.test"
     with pytest.raises(AuthError):  # a code works only once
         auth.verify_code("new.shopper@mail.test", last_code(mailer))
@@ -173,3 +173,39 @@ def test_console_mailer_does_not_silence_the_activity_log(tmp_path):
         for handler in shared.handlers:
             handler.close()
         shared.handlers[:] = saved
+
+
+def new_shopper(auth, email: str) -> dict:
+    return auth.sign_in_with_google({"email": email, "email_verified": "true"}).user
+
+
+def test_claiming_a_member_replaces_its_placeholder_once(app):
+    auth = AuthService(UserRepository(app.db), ConsoleMailer())
+    auth.seed_customers()
+    first, second = new_shopper(auth, "one@mail.test"), new_shopper(auth, "two@mail.test")
+    assert auth.choose_member(first, 2)["member_id"] == 2
+    assert auth.users.find_user_by_email(synthetic_email(2)) is None
+    with pytest.raises(RecordConflictError):                      # taken by a real account
+        auth.choose_member(second, 2)
+    with pytest.raises(RecordNotFoundError):
+        auth.choose_member(second, 999)
+    with pytest.raises(RecordConflictError):                      # only one choice
+        auth.choose_member(auth.users.get_user(first["user_id"]), 1)
+    assert auth.users.find_user_by_member(1) is not None          # failed claims changed nothing
+
+
+def test_new_member_joins_the_directory_and_survives_reimport(app):
+    auth = AuthService(UserRepository(app.db), ConsoleMailer())
+    before = app.repo.counts()["unique_members"]
+    user = auth.choose_member(new_shopper(auth, "new@mail.test"))
+    assert user["member_id"] == 4 and app.repo.counts()["unique_members"] == before + 1
+    app.import_csv()
+    assert auth.users.member_exists(4)
+
+
+def test_manager_can_unlink_a_member(app):
+    auth = AuthService(UserRepository(app.db), ConsoleMailer())
+    boss = auth.add_user("boss@shop.test", "manager")
+    user = auth.choose_member(new_shopper(auth, "one@mail.test"), 1)
+    assert auth.update_user(user["user_id"], by=boss["user_id"], member_id=None)["member_id"] is None
+    assert auth.update_user(user["user_id"], by=boss["user_id"], display_name="A")["member_id"] is None

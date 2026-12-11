@@ -164,6 +164,8 @@ export const api = {
   google: (idToken: string) => request<SessionOut>("POST", "/auth/google", {}, { id_token: idToken }),
   me: () => get<User>("/auth/me"),
   logout: () => request<void>("POST", "/auth/logout"),
+  /** No number means "add me to the member directory". */
+  chooseMember: (memberId?: number) => request<User>("POST", "/auth/member", {}, { member_id: memberId ?? null }),
 
   // ---- manager: people and audit
   users: (role?: Role) => get<User[]>("/users", { role }),
