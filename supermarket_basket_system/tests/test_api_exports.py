@@ -25,7 +25,8 @@ def test_excel_report_has_one_sheet_per_table(client):
     response = client.get("/api/export/report.xlsx")
     assert response.status_code == 200
     sheets = pd.read_excel(io.BytesIO(response.content), sheet_name=None)
-    assert {"overview", "top_items", "top_pairs_graph", "top_pairs_sql", "frequent_itemsets"} <= set(sheets)
+    assert {"overview", "top_items", "top_pairs_graph", "top_pairs_sql", "frequent_itemsets",
+            "strongest_pairs", "association_summary"} <= set(sheets)
     assert sheets["overview"].set_index("metric").loc["baskets", "value"] == 4
 
 

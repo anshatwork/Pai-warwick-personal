@@ -60,13 +60,15 @@ class AlsoBought(BaseModel):
     co_baskets: int
     confidence: float
     lift: float
+    excess: float  # shared baskets above chance; negative = below chance
 
 
 class Recommendation(BaseModel):
     item: str
-    score: float
+    score: float  # mean over the basket's items of the chosen ranking
     co_baskets: int
     lift: float
+    excess: float
 
 
 class ItemPair(BaseModel):
@@ -75,12 +77,15 @@ class ItemPair(BaseModel):
     baskets: int
     support: float
     lift: float
+    excess: float
 
 
 class PairCheck(BaseModel):
     item_a: str
     item_b: str
     co_baskets: int
+    expected_co_baskets: float
+    excess: float
     support: float
     confidence_a_to_b: float
     confidence_b_to_a: float

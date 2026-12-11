@@ -14,6 +14,9 @@ from ..schemas import AlsoBought, Benchmark, Cluster, HubItem, ItemPair, Itemset
 
 router = APIRouter(tags=["algorithms"])
 
+Ranking = Literal["count", "confidence", "lift", "excess"]
+PairRanking = Literal["count", "lift", "excess"]  # confidence is one-directional, so not for pairs
+
 
 def _known(algorithms: AlgorithmService, *items: str) -> list[str]:
     """Normalise names the same way the cleaner did and 404 on any unknown one,
@@ -25,19 +28,20 @@ def _known(algorithms: AlgorithmService, *items: str) -> list[str]:
     return names
 
 
-@router.get("/items/{item}/also-bought", response_model=list[AlsoBought])
+@router.get("/items/{item:path}/also-bought", response_model=list[AlsoBought])
 def also_bought(
     item: str,
     k: int = Query(10, ge=1, le=100),
-    by: Literal["count", "confidence", "lift"] = "count",
+    by: Ranking = Query("excess", description="excess (default) = shared baskets above chance"),
+    min_baskets: int = Query(1, ge=1, description="ignore partners sharing fewer baskets"),
     algorithms: AlgorithmService = Depends(get_algorithms),
 ) -> list[dict]:
-    """Items most often in the same basket as `item`. O(d log k), d = neighbours."""
+    """Items bought with `item`, strongest association first by default. O(d log k), d = neighbours."""
     _known(algorithms, item)
-    return algorithms.also_bought(item, k, by).to_dict(orient="records")
+    return algorithms.also_bought(item, k, by, min_baskets).to_dict(orient="records")
 
 
-@router.get("/items/{item}/related", response_model=list[RelatedItem])
+@router.get("/items/{item:path}/related", response_model=list[RelatedItem])
 def related_items(
     item: str,
     depth: int = Query(2, ge=1, le=4),
@@ -53,21 +57,24 @@ def related_items(
 def recommendations(
     items: list[str] = Query(..., min_length=1, max_length=20, description="repeat: ?items=a&items=b"),
     k: int = Query(10, ge=1, le=100),
+    by: Ranking = "excess",
     algorithms: AlgorithmService = Depends(get_algorithms),
 ) -> list[dict]:
-    """'Customers who bought these also bought ...', ranked by mean confidence."""
+    """'Customers who bought these also bought ...', ranked by the mean of `by`
+    over the basket's items (default: shared baskets above chance)."""
     _known(algorithms, *items)
-    return algorithms.recommend(items, k).to_dict(orient="records")
+    return algorithms.recommend(items, k, by).to_dict(orient="records")
 
 
 @router.get("/pairs/top", response_model=list[ItemPair])
 def top_pairs(
     k: int = Query(10, ge=1, le=100),
     min_baskets: int = Query(1, ge=1),
+    by: PairRanking = Query("count", description="count = most common; excess / lift = strongest association"),
     algorithms: AlgorithmService = Depends(get_algorithms),
 ) -> list[dict]:
-    """Most common two-item bundles, via the top-k heap. O(E log k)."""
-    return algorithms.top_pairs(k, min_baskets).to_dict(orient="records")
+    """Top two-item bundles via the top-k heap. O(E log k)."""
+    return algorithms.top_pairs(k, min_baskets, by).to_dict(orient="records")
 
 
 @router.get("/pairs/check", response_model=PairCheck)

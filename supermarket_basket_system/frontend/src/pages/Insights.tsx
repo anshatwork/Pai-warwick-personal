@@ -14,11 +14,13 @@ const fmt = new Intl.NumberFormat("en-GB");
 const pct2 = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 2 });
 const x2 = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
-type SortKey = "baskets" | "support" | "lift";
+type SortKey = "baskets" | "lift" | "excess";
+const ranking = { baskets: "count", lift: "lift", excess: "excess" } as const;
+const signed = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1, signDisplay: "always" });
 const openItem = (item: string) => navigate("lab", { item });
 
 export default function Insights() {
-  const network = useApi(() => api.topPairs(30));
+  const network = useApi(() => api.topPairs(30, 1, "excess"));
   const hubs = useApi(() => api.hubs(10));
 
   return (
@@ -32,8 +34,11 @@ export default function Insights() {
 
       <div className="insights-top">
         <section className="panel">
-          <h2 className="panel-title">The 30 strongest links</h2>
-          <p className="panel-note muted">Thicker lines mean more shared baskets. Point at an item to isolate it; select it to explore.</p>
+          <h2 className="panel-title">The 30 strongest associations</h2>
+          <p className="panel-note muted">
+            Pairs bought together most above chance; thicker lines mean more extra baskets. The pairs with the most shared
+            baskets are left out: they are mostly popular items that meet by chance. Point at an item to isolate it; select it to explore.
+          </p>
           <Loaded state={network} what="the network">
             {(pairs) => <PairNetwork pairs={pairs} onSelect={openItem} />}
           </Loaded>
@@ -72,8 +77,9 @@ export default function Insights() {
 
 function PairsTable() {
   const [minBaskets, setMinBaskets] = useState(20);
-  const [sort, setSort] = useState<SortKey>("baskets");
-  const pairs = useApi(() => api.topPairs(100, minBaskets), [minBaskets]);
+  const [sort, setSort] = useState<SortKey>("excess");
+  // Ask the API for the top 100 by the chosen ranking, so sorting is not limited to the 100 most common pairs.
+  const pairs = useApi(() => api.topPairs(100, minBaskets, ranking[sort]), [minBaskets, sort]);
 
   const sorted = (rows: ItemPair[]) => [...rows].sort((a, b) => b[sort] - a[sort]).slice(0, 25);
   const header = (key: SortKey, label: string) => (
@@ -96,7 +102,8 @@ function PairsTable() {
         </label>
       </div>
       <p className="panel-note muted">
-        Support is the share of all baskets holding both items. Lift compares that with chance: above 1, the pair turns up together more than expected.
+        Support is the share of all baskets holding both items. Lift compares that with chance: above 1, the pair turns up together more
+        than expected. Above chance is the number of extra shared baskets, so it favours pairs that are both common and genuinely linked.
       </p>
       <Loaded state={pairs} what="pairs">
         {(rows) =>
@@ -107,8 +114,9 @@ function PairsTable() {
                   <tr>
                     <th scope="col">Pair</th>
                     {header("baskets", "Shared baskets")}
-                    {header("support", "Support")}
+                    <th scope="col" className="num">Support</th>
                     {header("lift", "Lift")}
+                    {header("excess", "Above chance")}
                   </tr>
                 </thead>
                 <tbody>
@@ -121,6 +129,7 @@ function PairsTable() {
                       <td className="num">{fmt.format(p.baskets)}</td>
                       <td className="num">{pct2.format(p.support)}</td>
                       <td className={`num ${p.lift > 1 ? "lift-up" : ""}`}>{x2.format(p.lift)}</td>
+                      <td className={`num ${p.excess > 0 ? "lift-up" : ""}`}>{signed.format(p.excess)}</td>
                     </tr>
                   ))}
                 </tbody>

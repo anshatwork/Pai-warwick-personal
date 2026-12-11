@@ -50,7 +50,7 @@ def add_item(body: NewBasketItem, repo: BasketRepository = Depends(get_repositor
         return _basket(repo, tx)
 
 
-@router.patch("/baskets/{transaction_id}/items/{item}", response_model=list[BasketLine])
+@router.patch("/baskets/{transaction_id}/items/{item:path}", response_model=list[BasketLine])
 def set_quantity(transaction_id: int, item: str, body: QuantityUpdate,
                  repo: BasketRepository = Depends(get_repository)) -> list[dict]:
     with http_errors():
@@ -58,7 +58,7 @@ def set_quantity(transaction_id: int, item: str, body: QuantityUpdate,
         return _basket(repo, transaction_id)
 
 
-@router.delete("/baskets/{transaction_id}/items/{item}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/baskets/{transaction_id}/items/{item:path}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_item(transaction_id: int, item: str, repo: BasketRepository = Depends(get_repository)) -> Response:
     """Removing the last item also removes the basket."""
     with http_errors():
@@ -81,7 +81,7 @@ def delete_basket(transaction_id: int, repo: BasketRepository = Depends(get_repo
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.patch("/items/{item}")
+@router.patch("/items/{item:path}")
 def rename_item(item: str, body: ItemRename, repo: BasketRepository = Depends(get_repository)) -> dict:
     """Fix a product name everywhere at once (it is stored in one row)."""
     with http_errors():
