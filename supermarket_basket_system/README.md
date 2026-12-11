@@ -74,6 +74,7 @@ The one-shot commands call the same methods as the menu, so they can be scripted
 |---|---|
 | Load / refresh | `python main.py import` (**wipes all edits**) |
 | View and filter | `python main.py records --member 1000 --month 7 --year 2015 --limit 0 --save` |
+
 | SQL | `python main.py sql "SELECT item_name FROM items LIMIT 5"` (SELECT only) |
 | Statistics | `python main.py summary`, `python main.py report top-items -k 5` |
 | Algorithms | `also-bought "whole milk"`, `recommend bread butter`, `pairs -k 5 [--by excess]`, `associations`, `itemsets --max-size 3`, `check-pair A B`, `related ITEM`, `hubs`, `clusters --min-weight 50` |

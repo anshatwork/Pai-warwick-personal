@@ -7,8 +7,14 @@ method and maps its exceptions to HTTP status codes:
 
 Edits are lost if the CSV is imported again, because import rebuilds the tables.
 
-Permissions: staff may record a sale (add a line); every other change fixes
-existing data and needs a manager. Each successful write goes to the audit log.
+
+Unlike the CLI, the API does not update the cached graph in place: the one
+graph object is shared by request threads, and changing its dicts while
+another request iterates them could fail ("dictionary changed size during
+iteration") or return half-updated counts. Each write clears the cache and the
+next read rebuilds it, which is safe without locking every read.
+
+
 """
 
 from collections.abc import Iterator

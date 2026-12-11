@@ -145,8 +145,9 @@ export const api = {
   basket: (transactionId: number) => get<BasketLine[]>(`/baskets/${transactionId}`),
 
   alsoBought: (item: string, k = 10) => get<AlsoBought[]>(`/items/${enc(item)}/also-bought`, { k }),
-  related: (item: string, depth = 2, minWeight = 2) =>
-    get<RelatedItem[]>(`/items/${enc(item)}/related`, { depth, min_weight: minWeight }),
+  /** BFS over pairs bought together more often than chance (lift > 1) unless `aboveChance` is false. */
+  related: (item: string, depth = 2, minWeight = 10, aboveChance = true) =>
+    get<RelatedItem[]>(`/items/${enc(item)}/related`, { depth, min_weight: minWeight, above_chance: String(aboveChance) }),
   recommendations: (items: string[], k = 10) => get<Recommendation[]>("/recommendations", { items, k }),
   topPairs: (k = 10, minBaskets = 1, by: PairRanking = "count") =>
     get<ItemPair[]>("/pairs/top", { k, min_baskets: minBaskets, by }),

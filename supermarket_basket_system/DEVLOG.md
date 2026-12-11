@@ -123,6 +123,17 @@ the exact day they happened. Review and correct anything that does not match wha
 - **A menu test passed with the bug it was meant to catch.** Deleting the line that rebuilds the graph after a CRUD edit did not
   fail the "add item" test, because the test never built the graph before the edit, so there was nothing stale. Found by removing
   lines on purpose to see whether tests fail; the test now queries the graph first.
+- **Graph and algorithm claims that did not hold** (found in a review on 2026-12-10, fixed on branch `fix/graph-algorithm-claims`):
+  - BFS sorted every neighbour list while searching, so it was O(V + E log D), not the O(V + E) documented. Now only the
+    results are sorted, after the search.
+  - The docstring called the graph sparse; on the module dataset it has 6,260 of 13,861 possible pairs (density 0.45), and a
+    2-hop BFS from whole milk reached 159 of 166 items. Related items now follow only above-chance pairs with 10+ shared
+    baskets (17 items from whole milk).
+  - "Apriori" skipped the join/prune candidate generation. Replaced with the paper's version; it matches brute force on the
+    real data (2,880 pairs, 1,299 triples at support 3) but is slower there (0.053 s vs 0.035 s, best of 5).
+  - add_basket/remove_basket were only used by tests; CLI edits rebuilt the whole graph. They now update it in place.
+    The API still clears its cache, because its graph is shared between threads.
+  - Multi-item recommendations averaged pairwise scores. An inverted index (item -> baskets) now gives exact answers.
 
 - **Adding sign-in turned 60 API tests red (401)**, as expected, since they called routes anonymously. The shared test client
   now signs in as a manager; new tests check each role, including that anonymous calls get 401 and staff get 403 on fixes.
@@ -144,9 +155,30 @@ the exact day they happened. Review and correct anything that does not match wha
 - **A seventh tab (Layout) pushed the manager's Sign out button 59 px off screen at 1024 px.** Seen in the browser. The top bar
   now moves the tabs to a second row below 1100 px instead of 900 px.
 
+- **`main` broke after PRs #6, #7 and #8 were merged one after another** (found 2026-12-11 when merging `main` into a
+  feature branch: the test suite could not even start). Each PR passed on its own; the merges combined them wrongly:
+  `structures/__init__.py` lost the `RANKINGS` export that `cli.py` imports; resolving #7's conflicts in `repository.py`
+  dropped #8's `basket_item_names`, which every CLI edit calls; and #8's exact `recommend` replaced #6's version, losing its
+  `by` ranking option and `excess` column, which the API and CLI still used. Fixed by restoring the export and the method,
+  and teaching the exact recommender all four rankings, so neither PR's behaviour is lost. Lesson: after merging several
+  PRs that touch the same files, run the suite on `main` itself, not only on each branch.
+
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
 - `analytics.repeat_purchase_rate` still contains SQL outside the repository.
 - The cache timings above come from `data/sample_groceries.csv`, which is synthetic. The real dataset (`data/Supermarket_dataset_PAI.csv`)
   has been profiled and timed, but its results are not written up yet.
-- The 30-second resend limit for codes is per email only; there is no per-IP limit, so many addresses could be tried quickly.
+
+## SQL and CRUD fixes (2026-12-10, branch `fix/sql-crud-and-indexes`)
+- **CRUD read '01-02-2015' as 2 January.** `pd.to_datetime` is month-first, the CSV is day-first. CRUD now accepts only
+  `YYYY-MM-DD` (the CLI and API already sent that) and rejects anything else instead of guessing.
+- **Member numbers <= 0 were accepted by `add_basket_item`** though the cleaner drops them. Refused in the repository and by
+  a CHECK constraint.
+- **Deleting a member's only basket left the member behind**, so `unique_members` grew after a delete. Two AFTER DELETE
+  triggers now remove an emptied basket and a member with no baskets.
+- **No filter used an index.** `EXPLAIN QUERY PLAN` showed `SCAN bi` (all 38,006 lines) for every filter, because the view's
+  window function runs before the WHERE and month/year wrapped the column in `strftime()`. Filters now query the tables
+  directly; month has an expression index. Plans and timings are in `evidence/query_plans.md`
+  (`scripts/query_plans.py`); e.g. member 17.4 ms -> 0.1 ms on the module dataset. Basket-size-only filters still scan.
+- **`members` has one column on purpose**: the dataset has no member attributes and derived ones would break 3NF, so
+  `v_member_profile` computes them.

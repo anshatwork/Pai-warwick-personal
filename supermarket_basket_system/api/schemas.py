@@ -70,6 +70,7 @@ class Recommendation(BaseModel):
     co_baskets: int
     lift: float
     excess: float
+    method: Literal["exact", "pairwise"] = "pairwise"  # exact: baskets holding every item; pairwise: graph average
 
 
 class ItemPair(BaseModel):

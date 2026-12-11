@@ -30,7 +30,15 @@ export type RecordPage = { total: number; limit: number; offset: number; items: 
 
 /** `excess` = shared baskets above what chance predicts; negative means below chance. */
 export type AlsoBought = { item: string; co_baskets: number; confidence: number; lift: number; excess: number };
-export type Recommendation = { item: string; score: number; co_baskets: number; lift: number; excess: number };
+export type Recommendation = {
+  item: string;
+  score: number;
+  co_baskets: number;
+  lift: number;
+  excess: number;
+  /** exact: from baskets holding every item; pairwise: the graph's average over each item. */
+  method: "exact" | "pairwise";
+};
 export type RelatedItem = { item: string; hops_from_start: number };
 export type ItemPair = { item_a: string; item_b: string; baskets: number; support: number; lift: number; excess: number };
 /** How pairs are ranked: most shared baskets, highest lift, or most baskets above chance. */

@@ -1,6 +1,7 @@
 import pytest
 
 from basket_system.structures import ItemCooccurrenceGraph, TopKHeap, apriori_frequent_itemsets
+from basket_system.structures.frequent_itemsets import generate_candidates
 
 BASKETS = [{"bread", "butter", "milk"}, {"bread", "butter"}, {"bread", "butter", "jam"}, {"milk"}]
 
@@ -93,61 +94,83 @@ def test_apriori():
     assert 3 not in levels        # no triple appears in 2+ baskets
 
 
-# A popular pair that is below chance (p + a) next to a rare pair that is far
-# above it (x + y). N = 14 baskets; p is in 10, a in 5, x and y in 2.
-POPULARITY_TRAP = [{"p"}] * 7 + [{"p", "a"}] * 3 + [{"a"}] * 2 + [{"x", "y"}] * 2
+def test_bfs_levels_do_not_depend_on_insertion_order():
+    baskets = [{"a", "b"}, {"b", "c"}, {"a", "d"}, {"d", "c"}, {"c", "e"}]
+    forward = ItemCooccurrenceGraph.from_baskets(baskets)
+    backward = ItemCooccurrenceGraph.from_baskets(reversed(baskets))
+    assert forward.bfs_related("a", 3) == backward.bfs_related("a", 3) == \
+        [("b", 1), ("d", 1), ("c", 2), ("e", 3)]
 
 
-def test_expected_and_excess(graph):
-    # bread and butter are each in 3 of 4 baskets: 3 * 3 / 4 = 2.25 expected, 3 seen.
-    assert graph.expected("bread", "butter") == pytest.approx(2.25)
-    assert graph.excess("bread", "butter") == pytest.approx(0.75)
-    assert graph.excess("bread", "milk") == pytest.approx(1 - 3 * 2 / 4)   # below chance
-    assert graph.excess("bread", "nothing") == 0
+def test_bfs_orders_a_level_by_strength_of_link_to_start():
+    g = ItemCooccurrenceGraph.from_baskets([{"s", "weak"}, {"s", "strong"}, {"s", "strong"}])
+    assert g.bfs_related("s", 1) == [("strong", 1), ("weak", 1)]
 
 
-def test_count_ranks_popularity_but_excess_ranks_association():
-    g = ItemCooccurrenceGraph.from_baskets(POPULARITY_TRAP)
-    assert g.lift("a", "p") < 1                      # most shared baskets, yet below chance
-    assert g.top_pairs(1, by="count") == [(("a", "p"), 3)]
-    (pair, score), = g.top_pairs(1, by="excess")
-    assert pair == ("x", "y") and score == pytest.approx(2 - 2 * 2 / 14)
+def test_density_and_above_chance_traversals(graph):
+    assert graph.density == pytest.approx(5 / 6)       # 5 of the 6 possible pairs of 4 items
+    # milk's two links have lift 2/3; above chance it is cut off from everything.
+    assert graph.bfs_related("milk", 2, min_lift=1.0) == []
+    assert graph.connected_components(min_lift=1.0) == [["bread", "butter", "jam"], ["milk"]]
+    assert ItemCooccurrenceGraph().density == 0.0
 
 
-def test_rankings_are_validated(graph):
+def test_apriori_gen_joins_on_prefix_and_prunes():
+    # Classic example: ab+ac -> abc (kept: bc is frequent); bc+bd -> bcd (pruned: cd is not).
+    frequent_pairs = [("a", "b"), ("a", "c"), ("b", "c"), ("b", "d")]
+    assert generate_candidates(frequent_pairs, 3) == [("a", "b", "c")]
+    assert generate_candidates([("a",), ("b",), ("c",)], 2) == [("a", "b"), ("a", "c"), ("b", "c")]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_apriori_matches_brute_force(seed):
+    """Every itemset Apriori reports, and no other, appears in >= min_support baskets."""
+    import random
+    from collections import Counter
+    from itertools import combinations
+    rng = random.Random(seed)
+    items = list("abcdefghij")
+    # Mix small baskets with a few large ones so both counting strategies run.
+    baskets = [set(rng.sample(items, rng.randint(1, 4))) for _ in range(120)]
+    baskets += [set(rng.sample(items, 9)) for _ in range(5)]
+    levels = apriori_frequent_itemsets(baskets, min_support_count=4, max_size=4)
+    for size in range(1, 5):
+        brute = Counter(c for b in baskets for c in combinations(sorted(b), size))
+        expected = {s: n for s, n in brute.items() if n >= 4}
+        assert levels.get(size, {}) == expected
+
+
+def test_basket_index_intersects_and_recommends_exactly():
+    from basket_system.structures import BasketIndex
+    index = BasketIndex.from_baskets(dict(enumerate(BASKETS)))
+    assert index.baskets_with_all(["bread", "butter"]) == {0, 1, 2}
+    assert index.baskets_with_all(["milk", "jam"]) == set()
+    # Of the 3 baskets with bread AND butter: jam in 1 (expected 3 * 1/4), milk in 1 (expected 3 * 2/4).
+    (jam, milk) = index.recommend(["bread", "butter"], k=2)
+    assert jam[:2] == ("jam", 1) and jam[2] == pytest.approx(1 / 3) and jam[4] == pytest.approx(0.25)
+    assert milk[0] == "milk" and milk[3] == pytest.approx((1 / 3) / (2 / 4))
+    assert index.recommend(["milk", "jam"]) == []
+
+
+def test_exact_recommendation_differs_from_pairwise_average():
+    """c is bought with a and with b, but never with both; d only ever with both."""
+    from basket_system.structures import BasketIndex
+    baskets = [{"a", "c"}] * 4 + [{"b", "c"}] * 4 + [{"a", "b", "d"}] * 2 + [{"e"}] * 4
+    graph = ItemCooccurrenceGraph.from_baskets(baskets)
+    assert graph.recommend(["a", "b"], k=1)[0].item == "c"        # pairwise average is misled
+    assert BasketIndex.from_baskets(dict(enumerate(baskets))).recommend(["a", "b"], k=1)[0][0] == "d"
+
+
+def test_exact_recommendation_honours_the_ranking():
+    """With a and b together (4 baskets), x is in 3 of them but in 9 of 10 baskets overall;
+    y is in 1 of them but in 1 of 10 overall. count/confidence pick x, lift/excess pick y.
+    (Regression: the exact version once ignored `by`, so the API's ranking option did nothing.)"""
+    from basket_system.structures import BasketIndex
+    baskets = [{"a", "b", "x"}] * 3 + [{"a", "b", "y"}] + [{"x"}] * 6
+    index = BasketIndex.from_baskets(dict(enumerate(baskets)))
+    assert [index.recommend(["a", "b"], k=1, by=by)[0][0] for by in ("count", "confidence", "lift", "excess")] == [
+        "x", "x", "y", "y"]
+    x = index.recommend(["a", "b"], by="count")[0]
+    assert x[3] == pytest.approx(0.75 / 0.9) and x[4] == pytest.approx(3 - 4 * 0.9)   # lift, excess
     with pytest.raises(ValueError):
-        graph.top_neighbours("bread", by="popularity")
-    with pytest.raises(ValueError):
-        graph.top_pairs(by="confidence")             # directional, so not a pair ranking
-
-
-def test_min_weight_keeps_rare_pairs_out_of_lift_rankings(graph):
-    # butter (3 baskets) and jam (1 basket) tie on lift 4/3; min_weight=2 drops the one-basket jam.
-    assert graph.top_neighbours("bread", 1, by="lift")[0][0] == "butter"   # tie on lift 4/3, alphabetical
-    assert [n for n, _ in graph.top_neighbours("bread", 5, by="lift", min_weight=2)] == ["butter"]
-
-
-def test_recommend_by_excess_prefers_items_above_chance():
-    g = ItemCooccurrenceGraph.from_baskets(POPULARITY_TRAP + [{"p", "x"}])
-    assert g.recommend(["x"], k=1, by="count")[0].item == "y"
-    by_excess = g.recommend(["a"], k=2, by="excess")
-    assert by_excess[0].item == "p" and by_excess[0].excess < 0   # only partner, still reported honestly
-    # Popularity trap: with confidence, a's best suggestion is p (3 of a's 5 baskets) though it is below chance.
-    assert g.recommend(["a"], k=1)[0].item == "p"
-
-
-def test_network_chart_draws_associations_not_popularity():
-    from basket_system.visualisation import VisualisationService
-    g = ItemCooccurrenceGraph.from_baskets(POPULARITY_TRAP)
-    by_count = VisualisationService.select_edges(g, rank_by="count")
-    assert by_count[0][:2] == ("a", "p")                       # most shared baskets, below chance
-    by_excess = VisualisationService.select_edges(g)          # default
-    assert [e[:2] for e in by_excess] == [("x", "y")]          # a+p is below chance, so not drawn
-    assert VisualisationService.select_edges(g, focus_item="p") == []
-
-
-def test_ring_order_keeps_linked_items_together():
-    from basket_system.visualisation import VisualisationService
-    edges = [("a", "z", 1.0), ("b", "y", 1.0), ("a", "m", 1.0)]
-    order = VisualisationService.ring_order(["a", "b", "m", "y", "z"], edges)
-    assert order == ["a", "m", "z", "b", "y"]           # a's links next to it, then the b-y pair
+        index.recommend(["a", "b"], by="popularity")

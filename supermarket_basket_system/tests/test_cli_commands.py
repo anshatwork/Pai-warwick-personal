@@ -189,7 +189,10 @@ def test_pairs_itemsets_and_graph_commands(run):
     assert "bread" in out and "butter" in out and "jam" not in out
     _, out, _ = run("check-pair", "bread", "butter")
     assert "co_baskets              3" in out
-    assert "jam" in run("related", "milk")[1]
+    assert "jam" in run("related", "milk", "--min-weight", "1", "--all-edges")[1]
+    assert "jam" in run("related", "bread", "--min-weight", "1")[1]
+    _, out, _ = run("graph-stats")
+    assert out.splitlines()[1].split() == ["4", "5", "6", "0.8333", "3", "0.5"]
     assert run("recommend", "bread", "milk")[0] == 0
     assert run("hubs", "-k", "2")[0] == 0
     assert run("clusters", "--min-weight", "1")[0] == 0
@@ -320,3 +323,11 @@ def test_manager_commands_need_data(empty_cli):
     assert empty_cli("deals", "list")[0] == 1
     assert empty_cli("layout")[0] == 1
     assert empty_cli("audit")[0] == 0                                       # works on an empty database
+
+
+def test_explain_and_member_commands(run):
+    code, out, _ = run("explain", "SELECT * FROM transactions WHERE purchase_date >= '2015-01-02'")
+    assert code == 0 and "idx_transactions_date" in out
+    code, out, _ = run("member", "1")
+    assert code == 0 and "2015-01-02" in out and "bread, butter, jam" in out
+    assert run("member", "404")[0] == 1

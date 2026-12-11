@@ -51,6 +51,39 @@ class BasketApplication:
         self.last_cleaning_report = report
         return report
 
+    # ---- edits that keep the co-occurrence graph in step ------------------------
+    # Each edit reads the basket's item set before and after the database change
+    # and applies only that difference to the graph (O(b^2)), rather than
+    # throwing the graph away and rebuilding it from every basket.
+    # Quantity and date changes do not touch the graph: it counts baskets
+    # containing each item, and ignores how many units and on which day.
+    def add_item(self, member_id: int, purchase_date: str, item: str, quantity: int = 1) -> int:
+        before_tx = self.repo.find_transaction_id(member_id, self.repo.normalise_date(purchase_date))
+        before = self.repo.basket_item_names(before_tx)
+        tx = self.repo.add_basket_item(member_id, purchase_date, item, quantity)
+        self.algorithms.sync_basket(before, self.repo.basket_item_names(tx))
+        return tx
+
+    def update_quantity(self, transaction_id: int, item: str, quantity: int) -> None:
+        self.repo.update_quantity(transaction_id, item, quantity)
+
+    def move_basket_date(self, transaction_id: int, new_date: str) -> None:
+        self.repo.move_basket_date(transaction_id, new_date)
+
+    def rename_item(self, old_name: str, new_name: str) -> None:
+        self.repo.rename_item(old_name, new_name)
+        self.algorithms.sync_rename(old_name, new_name)
+
+    def delete_item(self, transaction_id: int, item: str) -> None:
+        before = self.repo.basket_item_names(transaction_id)
+        self.repo.delete_basket_item(transaction_id, item)
+        self.algorithms.sync_basket(before, self.repo.basket_item_names(transaction_id))
+
+    def delete_basket(self, transaction_id: int) -> None:
+        before = self.repo.basket_item_names(transaction_id)
+        self.repo.delete_basket(transaction_id)
+        self.algorithms.sync_basket(before, set())
+
     def has_data(self) -> bool:
         return self.repo.counts()["baskets"] > 0
 

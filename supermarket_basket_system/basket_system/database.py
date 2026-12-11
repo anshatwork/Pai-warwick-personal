@@ -64,6 +64,7 @@ class DatabaseManager:
             conn.executescript(
                 "DROP TABLE IF EXISTS rejected_rows;"
                 "DROP VIEW IF EXISTS v_basket_lines;"
+                "DROP VIEW IF EXISTS v_member_profile;"
                 "DROP TABLE IF EXISTS basket_items;"
                 "DROP TABLE IF EXISTS transactions;"
                 "DROP TABLE IF EXISTS items;"
