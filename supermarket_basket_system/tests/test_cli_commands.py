@@ -164,6 +164,15 @@ def test_report_save_names_the_file_after_the_report(run):
 def test_also_bought_normalises_name_and_ranks(run):
     code, out, _ = run("also-bought", "  BREAD ")
     assert code == 0 and out.splitlines()[1].split()[0] == "butter"
+    code, out, _ = run("also-bought", "milk", "--by", "count")
+    assert code == 0 and "excess" in out.splitlines()[0]
+
+
+def test_associations_counts_pairs_above_chance(run):
+    # 5 pairs; bread+butter, bread+jam and butter+jam have lift 4/3, the two milk pairs 2/3.
+    code, out, _ = run("associations", "--min-support", "1")
+    assert code == 0
+    assert out.splitlines()[1].split() == ["1", "5", "3", "2", "0.6"]
 
 
 def test_unknown_item_is_an_error_not_an_empty_table(run):

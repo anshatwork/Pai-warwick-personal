@@ -39,6 +39,13 @@ the exact day they happened. Review and correct anything that does not match wha
   `api/settings.py`, which meant the CLI ignored them; `api/settings.py` now only holds the CORS origins.
 - **One error shape** (`{"error": {status, message, fields, request_id}}`) so a frontend needs one handler. Request logs record the path
   only, not the query string, because query strings can contain search text.
+- **"Also bought" ranked by shared baskets above chance, not by count** (2026-12-10). On the module dataset every one of the
+  top pairs by count has lift < 1 (whole milk + other vegetables: 222 baskets, lift 0.769), so the old list recommended
+  popular items rather than associated ones. Of the 2,880 pairs sharing at least 3 baskets, 1,098 have lift > 1.
+  Ranking by lift alone was tried and rejected: pairs seen in only 3 baskets reach lift 10-15
+  (e.g. seasonal products + soups, 5 baskets, lift 14.7). Excess = observed - expected shared baskets (leverage x N,
+  [R36]) needs no threshold and puts brandy (+7.0, lift 2.17) first for whole milk. Top pairs keep count as their default,
+  because "most common bundles" is a different question. The network chart and dashboard use excess.
 
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a

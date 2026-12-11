@@ -28,15 +28,20 @@ export type BasketLine = {
 
 export type RecordPage = { total: number; limit: number; offset: number; items: BasketLine[] };
 
-export type AlsoBought = { item: string; co_baskets: number; confidence: number; lift: number };
-export type Recommendation = { item: string; score: number; co_baskets: number; lift: number };
+/** `excess` = shared baskets above what chance predicts; negative means below chance. */
+export type AlsoBought = { item: string; co_baskets: number; confidence: number; lift: number; excess: number };
+export type Recommendation = { item: string; score: number; co_baskets: number; lift: number; excess: number };
 export type RelatedItem = { item: string; hops_from_start: number };
-export type ItemPair = { item_a: string; item_b: string; baskets: number; support: number; lift: number };
+export type ItemPair = { item_a: string; item_b: string; baskets: number; support: number; lift: number; excess: number };
+/** How pairs are ranked: most shared baskets, highest lift, or most baskets above chance. */
+export type PairRanking = "count" | "lift" | "excess";
 
 export type PairCheck = {
   item_a: string;
   item_b: string;
   co_baskets: number;
+  expected_co_baskets: number;
+  excess: number;
   support: number;
   confidence_a_to_b: number;
   confidence_b_to_a: number;

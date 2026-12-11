@@ -58,32 +58,49 @@ class AlgorithmService:
         return DataCleaner.normalise_item(item)
 
     # ---- algorithm queries ---------------------------------------------------
-    def also_bought(self, item: str, k: int = 10, by: str = "count") -> pd.DataFrame:
+    def also_bought(self, item: str, k: int = 10, by: str = "excess", min_co_baskets: int = 1) -> pd.DataFrame:
+        """Partners of ``item`` ranked ``by`` count, confidence, lift or excess.
+        The default, excess, puts items bought *more often than chance* first;
+        by count the list is mostly the store's most popular items."""
         item = self._norm(item)
         g = self.graph
         rows = [{"item": n, "co_baskets": g.weight(item, n),
                  "confidence": round(g.confidence(item, n), 4),
-                 "lift": round(g.lift(item, n), 3)}
-                for n, _ in g.top_neighbours(item, k, by=by)]
-        return pd.DataFrame(rows, columns=["item", "co_baskets", "confidence", "lift"])
+                 "lift": round(g.lift(item, n), 3), "excess": round(g.excess(item, n), 2)}
+                for n, _ in g.top_neighbours(item, k, by=by, min_weight=min_co_baskets)]
+        return pd.DataFrame(rows, columns=["item", "co_baskets", "confidence", "lift", "excess"])
 
-    def recommend(self, items: list[str], k: int = 10) -> pd.DataFrame:
-        recs = self.graph.recommend([self._norm(i) for i in items], k)
-        return pd.DataFrame([r.__dict__ for r in recs], columns=["item", "score", "co_baskets", "lift"])
+    def recommend(self, items: list[str], k: int = 10, by: str = "excess") -> pd.DataFrame:
+        recs = self.graph.recommend([self._norm(i) for i in items], k, by=by)
+        return pd.DataFrame([r.__dict__ for r in recs], columns=["item", "score", "co_baskets", "lift", "excess"])
 
-    def top_pairs(self, k: int = 10, min_weight: int = 1) -> pd.DataFrame:
+    def top_pairs(self, k: int = 10, min_weight: int = 1, by: str = "count") -> pd.DataFrame:
+        """Most common pairs (by='count') or strongest associations (by='excess' / 'lift')."""
         g = self.graph  # build first so the timing below measures only the query
         t0 = time.perf_counter()
-        pairs = g.top_pairs(k, min_weight)
+        pairs = g.top_pairs(k, min_weight, by)
         self.timings["top_pairs_s"] = time.perf_counter() - t0
-        return pd.DataFrame([{"item_a": a, "item_b": b, "baskets": int(w),
-                              "support": round(g.support(a, b), 5), "lift": round(g.lift(a, b), 3)}
-                             for (a, b), w in pairs])
+        return pd.DataFrame([{"item_a": a, "item_b": b, "baskets": g.weight(a, b),
+                              "support": round(g.support(a, b), 5), "lift": round(g.lift(a, b), 3),
+                              "excess": round(g.excess(a, b), 2)}
+                             for (a, b), _ in pairs],
+                            columns=["item_a", "item_b", "baskets", "support", "lift", "excess"])
+
+    def association_summary(self, min_weight: int = 1) -> pd.DataFrame:
+        """How many item pairs are bought together more, or less, often than
+        chance. One pass over the edges, O(E)."""
+        g = self.graph
+        edges = list(g.edges(min_weight))
+        above = sum(1 for a, b, _ in edges if g.lift(a, b) > 1)
+        return pd.DataFrame([{"min_baskets": min_weight, "pairs": len(edges), "above_chance": above,
+                              "at_or_below_chance": len(edges) - above,
+                              "share_above_chance": round(above / len(edges), 4) if edges else 0.0}])
 
     def pair_check(self, a: str, b: str, min_baskets: int = 3) -> dict:
         a, b = self._norm(a), self._norm(b)
         g = self.graph
         return {"item_a": a, "item_b": b, "co_baskets": g.weight(a, b),
+                "expected_co_baskets": round(g.expected(a, b), 2), "excess": round(g.excess(a, b), 2),
                 "support": round(g.support(a, b), 5), "confidence_a_to_b": round(g.confidence(a, b), 4),
                 "confidence_b_to_a": round(g.confidence(b, a), 4), "lift": round(g.lift(a, b), 3),
                 "often_bought_together": g.often_bought_together(a, b, min_baskets)}
