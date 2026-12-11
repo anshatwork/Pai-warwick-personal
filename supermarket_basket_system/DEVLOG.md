@@ -69,6 +69,13 @@ the exact day they happened. Review and correct anything that does not match wha
   + 0.3 if the graph recommends the target; win-back first for lapsed members). Simple to explain and test; the weights are
   a judgement, not fitted, which is a limitation to discuss.
 
+- **The landing page shows real baskets only to staff and managers.** Before sign-in it cycled through members' real baskets for
+  anyone; now visitors and customers see a sign-in prompt instead. Downloads became fetches with the token, because a plain
+  link cannot send an `Authorization` header.
+- **Session token in `localStorage`, not an HttpOnly cookie.** Simpler and needs no CSRF protection; the cost is that a
+  cross-site-scripting bug could read it. Sessions expire after 7 days and can be revoked.
+- **Roles in the frontend only choose what to show.** Hiding a tab is not access control; every route checks the role again.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
@@ -98,6 +105,10 @@ the exact day they happened. Review and correct anything that does not match wha
   through the dashboard). The API's cached mailer was created before any request had made the file-backed `ActivityLogger`, and
   creating an `ActivityLogger` with no file puts a do-nothing handler on the shared logger, so every later log line in that
   process was dropped. The console mailer now has its own stderr logger; a regression test fails on the old code and passes now.
+
+- **The top bar overflowed after adding the account controls** (search box pushed 140 px past the edge at 1024 px; the Deals page
+  447 px wide on a 375 px phone). Seen in the browser, not by any test. Fixed with a fourth grid column, hiding the email on
+  narrow screens, and letting panels and tables shrink.
 
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.

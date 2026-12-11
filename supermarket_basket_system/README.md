@@ -104,6 +104,10 @@ uvicorn api.main:app --reload            # terminal 1, from this folder: API on 
 cd frontend && npm ci && npm run dev     # terminal 2: dashboard on http://localhost:5173
 ```
 
+Sign in with an email code (printed in the API's terminal when no SMTP server is set) or with Google when
+`BASKET_GOOGLE_CLIENT_ID` is set. Each role sees its own pages: customers get **My deals**; staff get the dashboards and
+**Deals**; managers also get **Manage** (people, fixing data, audit log) and the CSV reload.
+
 The Vite dev server forwards `/api` to `127.0.0.1:8000`, so the browser sees one origin. `npm run build` type-checks and
 writes a production build to `frontend/dist/` (ignored by Git). Needs Node.js 20.19+ or 22.12+.
 

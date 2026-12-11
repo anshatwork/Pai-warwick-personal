@@ -1,5 +1,20 @@
 import type {
   AlsoBought,
+  AuditEntry,
+  AuthConfig,
+  Deal,
+  DealKind,
+  DealStatus,
+  DealSuggestion,
+  MemberDeal,
+  MemberProfile,
+  MergeResult,
+  RejectedRow,
+  RejectedSummary,
+  Role,
+  SessionOut,
+  SimilarItems,
+  User,
   ImportReport,
   Benchmark,
   BasketLine,
@@ -47,12 +62,37 @@ function buildUrl(path: string, params: Params = {}): string {
   return `/api${path}${qs ? `?${qs}` : ""}`;
 }
 
+/** The session token from sign-in, kept in localStorage so a reload stays signed in.
+ *  Trade-off: any script running on the page can read localStorage, so a cross-site
+ *  scripting bug would expose the token. An HttpOnly cookie would hide it from scripts
+ *  but needs CSRF protection; this is simpler, and sessions expire after 7 days. */
+const TOKEN_KEY = "basket.session";
+export const session = {
+  get: () => localStorage.getItem(TOKEN_KEY),
+  set: (token: string) => localStorage.setItem(TOKEN_KEY, token),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+};
+/** Fired when the API says the session is no longer valid (401), so the app can show the sign-in page. */
+export const SIGNED_OUT_EVENT = "basket:signed-out";
+
 async function get<T>(path: string, params?: Params): Promise<T> {
   return request<T>("GET", path, params);
 }
 
-async function request<T>(method: string, path: string, params?: Params): Promise<T> {
-  const res = await fetch(buildUrl(path, params), { method });
+async function request<T>(method: string, path: string, params?: Params, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = session.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(buildUrl(path, params), {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401 && token) {
+    session.clear();
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  }
   if (!res.ok) {
     let message = res.statusText;
     let requestId: string | undefined;
@@ -65,7 +105,20 @@ async function request<T>(method: string, path: string, params?: Params): Promis
     }
     throw new ApiError(res.status, message, requestId);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** Downloads need the token too, so they are fetched and handed to the browser as a blob. */
+export async function download(url: string, filename: string): Promise<void> {
+  const token = session.get();
+  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 const enc = encodeURIComponent;
@@ -100,6 +153,42 @@ export const api = {
   hubs: (k = 10) => get<HubItem[]>("/graph/hubs", { k }),
   clusters: (minWeight = 10) => get<Cluster[]>("/graph/clusters", { min_weight: minWeight }),
   benchmarks: (repeats = 3) => get<Benchmark>("/benchmarks", { repeats }),
+
+  // ---- sign-in
+  authConfig: () => get<AuthConfig>("/auth/config"),
+  requestCode: (email: string) => request<{ message: string }>("POST", "/auth/otp/request", {}, { email }),
+  verifyCode: (email: string, code: string) => request<SessionOut>("POST", "/auth/otp/verify", {}, { email, code }),
+  google: (idToken: string) => request<SessionOut>("POST", "/auth/google", {}, { id_token: idToken }),
+  me: () => get<User>("/auth/me"),
+  logout: () => request<void>("POST", "/auth/logout"),
+
+  // ---- manager: people and audit
+  users: (role?: Role) => get<User[]>("/users", { role }),
+  addUser: (body: { email: string; role: Role; display_name?: string; member_id?: number }) =>
+    request<User>("POST", "/users", {}, body),
+  updateUser: (id: number, body: Partial<Pick<User, "email" | "role" | "display_name" | "member_id" | "active">>) =>
+    request<User>("PATCH", `/users/${id}`, {}, body),
+  audit: (limit = 100) => get<AuditEntry[]>("/audit", { limit }),
+
+  // ---- manager: data fixes
+  dataIssues: (status: RejectedRow["status"] = "open") => get<RejectedSummary>("/data-issues", { status }),
+  fixRow: (rowId: number, body: { member_id: number; purchase_date: string; item: string; quantity?: number }) =>
+    request<BasketLine[]>("POST", `/data-issues/${rowId}/fix`, {}, body),
+  discardRow: (rowId: number) => request<void>("POST", `/data-issues/${rowId}/discard`),
+  similarItems: (minSimilarity = 0.85) => get<SimilarItems[]>("/data-issues/items", { min_similarity: minSimilarity }),
+  mergeItems: (source: string, target: string) => request<MergeResult>("POST", "/items/merge", {}, { source, target }),
+
+  // ---- deals
+  dealSuggestions: (kind: DealKind, k = 10) => get<DealSuggestion[]>("/deals/suggestions", { kind, k }),
+  deals: (status: DealStatus = "active") => get<Deal[]>("/deals", { status }),
+  publishDeal: (deal: DealSuggestion) => request<Deal>("POST", "/deals", {}, deal),
+  updateDeal: (id: number, body: { status?: DealStatus; discount_pct?: number }) =>
+    request<Deal>("PATCH", `/deals/${id}`, {}, body),
+
+  // ---- a customer's own data
+  myDeals: (k = 5) => get<MemberDeal[]>("/me/deals", { k }),
+  myProfile: () => get<MemberProfile>("/me/profile"),
+  myBaskets: (limit = 100) => get<BasketLine[]>("/me/baskets", { limit }),
 
   /** Reloads every table from the CSV in config.ini. Discards all edits. */
   importCsv: () => request<ImportReport>("POST", "/import", { confirm: "true" }),

@@ -1,13 +1,20 @@
 import { useEffect, useState } from "react";
+import type { Role } from "./api/types";
 
 /** Hash routes, e.g. #/lab?item=whole%20milk. A hash router needs no server
  *  config, so the built files can be opened from any static host. */
 export const PAGES = [
-  { id: "overview", label: "Overview" },
-  { id: "lab", label: "Basket Lab" },
-  { id: "insights", label: "Insights" },
-  { id: "data", label: "Data" },
-] as const;
+  { id: "me", label: "My deals", roles: ["customer"] },
+  { id: "overview", label: "Overview", roles: ["staff", "manager"] },
+  { id: "lab", label: "Basket Lab", roles: ["staff", "manager"] },
+  { id: "insights", label: "Insights", roles: ["staff", "manager"] },
+  { id: "data", label: "Data", roles: ["staff", "manager"] },
+  { id: "deals", label: "Deals", roles: ["staff", "manager"] },
+  { id: "manage", label: "Manage", roles: ["manager"] },
+] as const satisfies readonly { id: string; label: string; roles: readonly Role[] }[];
+
+export const pagesFor = (role: Role) => PAGES.filter((p) => (p.roles as readonly Role[]).includes(role));
+export const homeFor = (role: Role): PageId => pagesFor(role)[0].id;
 
 export type PageId = (typeof PAGES)[number]["id"] | "home";
 

@@ -71,3 +71,74 @@ export type ImportReport = {
   policy: string;
   baskets: number;
 };
+
+// ---- accounts and sign-in (api/schemas.py) ----
+export type Role = "customer" | "staff" | "manager";
+export type User = {
+  user_id: number;
+  email: string;
+  role: Role;
+  member_id: number | null;
+  display_name: string | null;
+  active: boolean;
+  created_at: string;
+};
+export type SessionOut = { token: string; expires_at: string; user: User };
+export type AuthConfig = { email_code: boolean; google_client_id: string | null };
+export type AuditEntry = { audit_id: number; at: string; user_id: number | null; email: string | null; action: string; detail: string };
+
+// ---- data fixes ----
+export type RejectedRow = {
+  row_id: number;
+  line_no: number;
+  member_raw: string;
+  date_raw: string;
+  item_raw: string;
+  reason: string;
+  status: "open" | "fixed" | "discarded";
+  transaction_id: number | null;
+  resolved_by: number | null;
+  resolved_at: string | null;
+};
+export type RejectedSummary = { counts: Record<RejectedRow["status"], number>; rows: RejectedRow[] };
+export type SimilarItems = {
+  item_a: string;
+  item_b: string;
+  similarity: number;
+  baskets_a: number;
+  baskets_b: number;
+  suggested_target: string;
+};
+export type MergeResult = { source: string; target: string; lines_moved: number };
+
+// ---- deals ----
+export type DealKind = "bundle" | "slow_mover" | "winback";
+export type DealStatus = "active" | "paused" | "ended";
+export type DealSuggestion = {
+  kind: DealKind;
+  trigger_item: string | null;
+  target_item: string;
+  discount_pct: number;
+  title: string;
+  co_baskets: number;
+  confidence: number;
+  lift: number;
+  est_reach: number;
+  est_extra_sales: number;
+  why: string;
+};
+export type Deal = {
+  deal_id: number;
+  kind: DealKind;
+  trigger_item: string | null;
+  target_item: string;
+  discount_pct: number;
+  title: string;
+  status: DealStatus;
+  est_reach: number;
+  est_extra_sales: number;
+  created_by: number | null;
+  created_at: string;
+};
+export type MemberDeal = Deal & { relevance: number; reason: string };
+export type MemberProfile = { member_id: number; baskets: number; favourites: ItemFrequency[] };
