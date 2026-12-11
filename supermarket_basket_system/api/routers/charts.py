@@ -33,6 +33,8 @@ def chart(
     period: Literal["day", "month", "year"] = "month",
     focus: str | None = Query(None, max_length=100, description="network: only edges touching this item"),
     max_edges: int = Query(25, ge=1, le=100, description="network: edges to draw"),
+    by: Literal["excess", "lift", "count"] = Query(
+        "excess", description="network: rank edges by shared baskets above chance (default), lift or count"),
     config: AppConfig = Depends(get_config),
     repo: BasketRepository = Depends(get_repository),
     analytics: BasketAnalytics = Depends(get_analytics),
@@ -52,6 +54,6 @@ def chart(
             path = charts.hist_basket_sizes(repo.basket_sizes()["basket_size"])
         else:
             focus_item = DataCleaner.normalise_item(focus) if focus else None
-            path = charts.network(algorithms.graph, max_edges, focus_item=focus_item)
+            path = charts.network(algorithms.graph, max_edges, focus_item=focus_item, rank_by=by)
         image = path.read_bytes()
     return Response(image, media_type="image/png")

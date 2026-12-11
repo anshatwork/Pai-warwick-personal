@@ -73,6 +73,8 @@ class BasketApplication:
             "monthly_activity": self.analytics.activity("month"),
             "basket_sizes": self.analytics.basket_size_distribution(),
             "top_pairs_graph": self.algorithms.top_pairs(k, cfg.min_pair_support),
+            "strongest_pairs": self.algorithms.top_pairs(k, cfg.min_pair_support, by="excess"),
+            "association_summary": self.algorithms.association_summary(cfg.min_pair_support),
             "top_pairs_sql": self.repo.sql_top_pairs(k),
             "frequent_itemsets": self.algorithms.frequent_itemsets(cfg.min_itemset_support, cfg.max_itemset_size, k),
             "hub_items": self.algorithms.hub_items(k),
