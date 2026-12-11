@@ -189,7 +189,10 @@ def test_pairs_itemsets_and_graph_commands(run):
     assert "bread" in out and "butter" in out and "jam" not in out
     _, out, _ = run("check-pair", "bread", "butter")
     assert "co_baskets              3" in out
-    assert "jam" in run("related", "milk")[1]
+    assert "jam" in run("related", "milk", "--min-weight", "1", "--all-edges")[1]
+    assert "jam" in run("related", "bread", "--min-weight", "1")[1]
+    _, out, _ = run("graph-stats")
+    assert out.splitlines()[1].split() == ["4", "5", "6", "0.8333", "3", "0.5"]
     assert run("recommend", "bread", "milk")[0] == 0
     assert run("hubs", "-k", "2")[0] == 0
     assert run("clusters", "--min-weight", "1")[0] == 0

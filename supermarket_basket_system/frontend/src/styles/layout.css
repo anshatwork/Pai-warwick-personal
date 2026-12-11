@@ -10,9 +10,10 @@
   top: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  /* wordmark | tabs | search | signed-in account */
+  grid-template-columns: auto 1fr auto auto;
   align-items: center;
-  gap: var(--s6);
+  gap: var(--s5);
   padding: var(--s3) var(--s6);
   background: color-mix(in srgb, var(--paper) 88%, transparent);
   backdrop-filter: blur(8px);
@@ -61,7 +62,7 @@
 }
 
 .topbar-search {
-  width: 300px;
+  width: 240px;
 }
 
 .content {
@@ -71,9 +72,10 @@
   padding: var(--s6);
 }
 
-@media (max-width: 900px) {
+/* Two-row bar (tabs underneath) once seven manager tabs, search and account no longer fit on one line. */
+@media (max-width: 1100px) {
   .topbar {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto 1fr auto;
     gap: var(--s3) var(--s4);
     padding: var(--s3) var(--s4);
   }
@@ -92,7 +94,9 @@
   .topbar-search {
     width: 100%;
   }
+}
 
+@media (max-width: 900px) {
   .content {
     padding: var(--s4);
   }

@@ -62,6 +62,7 @@ class DatabaseManager:
         """Drop all data so the CSV can be re-imported from scratch."""
         with self.connection as conn:
             conn.executescript(
+                "DROP TABLE IF EXISTS rejected_rows;"
                 "DROP VIEW IF EXISTS v_basket_lines;"
                 "DROP VIEW IF EXISTS v_member_profile;"
                 "DROP TABLE IF EXISTS basket_items;"
@@ -106,3 +107,15 @@ class DatabaseManager:
                 rows)
         self.logger.info(f"Inserted {len(clean):,} basket lines into {self.db_path}")
         return len(clean)
+
+    def load_rejected(self, rejected: pd.DataFrame) -> int:
+        """Store the rows the cleaner rejected (columns: data_cleaner.REJECTED_COLUMNS)."""
+        if rejected.empty:
+            return 0
+        with self.connection as conn:
+            conn.executemany(
+                "INSERT INTO rejected_rows(line_no, member_raw, date_raw, item_raw, reason) VALUES (?, ?, ?, ?, ?)",
+                ((int(r.line_no), str(r.member_raw), str(r.date_raw), str(r.item_raw), str(r.reason))
+                 for r in rejected.itertuples(index=False)))
+        self.logger.info(f"Kept {len(rejected):,} rejected rows for review")
+        return len(rejected)

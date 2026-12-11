@@ -23,9 +23,11 @@ from pathlib import Path
 import pandas as pd
 
 from .app import BasketApplication
+from .auth import AuthService
 from .config import AppConfig
 from .data_cleaner import DataCleaner
-from .repository import RecordNotFoundError
+from .mailer import mailer_from_env
+from .repository import RecordNotFoundError, UserRepository
 from .structures import RANKINGS
 from .ui_cli import UserInterface
 
@@ -121,13 +123,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("item_a")
     p.add_argument("item_b")
     p.add_argument("--min-support", type=_positive)
-    p = command("related", "items reachable from ITEM (BFS)", table=True)
+    p = command("related", "items reachable from ITEM over above-chance links (BFS)", table=True)
     p.add_argument("item")
     p.add_argument("--depth", type=_positive, default=2)
+    p.add_argument("--min-weight", type=_positive, help="fewest shared baskets per link (default related_min_weight)")
+    p.add_argument("--all-edges", action="store_true", help="also follow pairs that are below chance")
     p = command("hubs", "items with the most distinct partners (degree)", table=True)
     p.add_argument("-k", type=_positive)
     p = command("clusters", "groups of connected items (DFS)", table=True)
     p.add_argument("--min-weight", type=_positive, required=True)
+    p.add_argument("--above-chance", action="store_true", help="only join items with lift > 1")
+    command("graph-stats", "size and density of the co-occurrence graph", table=True)
 
     p = command("charts", "save every chart as PNG")
     p.add_argument("--focus", help="centre the network chart on this item")
@@ -157,6 +163,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="required: confirms the deletion")
     p = command("basket", "show one basket", table=True)
     p.add_argument("transaction", type=int)
+
+    p = command("user", "manage sign-in accounts (see docs/ROLES_LOGIN_DEALS.md)")
+    users = p.add_subparsers(dest="user_command", metavar="action", required=True)
+    u = users.add_parser("add", help="create an account")
+    u.add_argument("email")
+    u.add_argument("--role", choices=["customer", "staff", "manager"], default="staff")
+    u.add_argument("--member", type=_positive, help="member number (customers)")
+    users.add_parser("list", help="list accounts")
+    users.add_parser("seed-customers", help="give every member a member<ID>@example.com account")
+    u = users.add_parser("token", help="print a session token for an account (for scripts)")
+    u.add_argument("email")
     return parser
 
 
@@ -194,9 +211,11 @@ def _table(app: BasketApplication, args: argparse.Namespace) -> pd.DataFrame | N
         "associations": lambda: alg.association_summary(support or cfg.min_pair_support),
         "itemsets": lambda: alg.frequent_itemsets(support or cfg.min_itemset_support,
                                                   args.max_size or cfg.max_itemset_size, k),
-        "related": lambda: alg.related_items_bfs(_known(app, args.item)[0], args.depth, cfg.min_pair_support),
+        "related": lambda: alg.related_items_bfs(_known(app, args.item)[0], args.depth,
+                                                 args.min_weight or cfg.related_min_weight, not args.all_edges),
         "hubs": lambda: alg.hub_items(k),
-        "clusters": lambda: alg.product_clusters(args.min_weight),
+        "clusters": lambda: alg.product_clusters(args.min_weight, args.above_chance),
+        "graph-stats": alg.graph_stats,
         "basket": lambda: repo.get_basket(args.transaction),
     }
     run = tables.get(args.command)
@@ -205,25 +224,24 @@ def _table(app: BasketApplication, args: argparse.Namespace) -> pd.DataFrame | N
 
 def _edit(app: BasketApplication, args: argparse.Namespace, out: Printer) -> bool:
     """CRUD commands. Returns False if the command is not one of them."""
-    repo = app.repo
+    # Edits go through app, which updates the graph in place (same as the menu).
     if args.command == "add":
-        tx = repo.add_basket_item(args.member, args.date, args.item, args.quantity)
+        tx = app.add_item(args.member, args.date, args.item, args.quantity)
         out(f"Saved in basket {tx}.")
     elif args.command == "set-quantity":
-        repo.update_quantity(args.transaction, args.item, args.quantity)
+        app.update_quantity(args.transaction, args.item, args.quantity)
     elif args.command == "rename":
-        repo.rename_item(args.old, args.new)
+        app.rename_item(args.old, args.new)
     elif args.command == "move":
-        repo.move_basket_date(args.transaction, args.date)
+        app.move_basket_date(args.transaction, args.date)
     elif args.command == "remove-item":
-        repo.delete_basket_item(args.transaction, args.item)
+        app.delete_item(args.transaction, args.item)
     elif args.command == "delete-basket":
         if not args.yes:
             raise ValueError("delete-basket needs --yes to confirm; it cannot be undone")
-        repo.delete_basket(args.transaction)
+        app.delete_basket(args.transaction)
     else:
         return False
-    app.algorithms.invalidate()  # same rule as the menu: the graph is rebuilt after edits
     out("Done.")
     return True
 
@@ -249,8 +267,27 @@ def run_demo(app: BasketApplication, csv: Path | None, out: Printer = print) -> 
     out(f"excel: {app.exporter.to_excel(app.full_report(), 'basket_report')}")
 
 
+def _user(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
+    """Account commands. Whoever can run the CLI can already edit the database
+    file, so these need no sign-in."""
+    auth = AuthService(UserRepository(app.db), mailer_from_env())
+    if args.user_command == "add":
+        user = auth.add_user(args.email, args.role, member_id=args.member)
+        out(f"Added {user['email']} as {user['role']} (user {user['user_id']}).")
+    elif args.user_command == "list":
+        rows = auth.users.list_users()
+        out(pd.DataFrame(rows).to_string(index=False) if rows else "(no accounts)")
+    elif args.user_command == "seed-customers":
+        out(f"Created {auth.seed_customers()} customer accounts.")
+    else:
+        out(auth.issue_session(args.email).token)
+
+
 def dispatch(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
     """Runs one parsed command. Raises ValueError etc.; main() turns those into exit codes."""
+    if args.command == "user":
+        _user(app, args, out)
+        return
     if args.command == "import":
         for key, value in app.import_csv(args.csv).as_dict().items():
             out(f"{key:<24}{value}")

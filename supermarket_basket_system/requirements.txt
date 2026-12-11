@@ -5,4 +5,4 @@ networkx>=3.2      # optional: nicer network chart layout
 pytest>=8.0        # unit tests
 fastapi>=0.115     # HTTP API for a frontend
 uvicorn[standard]>=0.30
-httpx>=0.27        # used by FastAPI's TestClient
+httpx>=0.27        # TestClient, and checking Google sign-in tokens

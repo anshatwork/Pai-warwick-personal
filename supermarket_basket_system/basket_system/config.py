@@ -35,6 +35,7 @@ class AppConfig:
     min_itemset_support: int = 3
     max_itemset_size: int = 3
     graph_chart_edges: int = 25
+    related_min_weight: int = 10
 
     @classmethod
     def from_file(cls, path: str | Path = PROJECT_ROOT / "config.ini") -> AppConfig:
@@ -64,6 +65,7 @@ class AppConfig:
             min_itemset_support=parser.getint("algorithms", "min_itemset_support", fallback=3),
             max_itemset_size=parser.getint("algorithms", "max_itemset_size", fallback=3),
             graph_chart_edges=parser.getint("algorithms", "graph_chart_edges", fallback=25),
+            related_min_weight=parser.getint("algorithms", "related_min_weight", fallback=10),
         )
 
     @classmethod

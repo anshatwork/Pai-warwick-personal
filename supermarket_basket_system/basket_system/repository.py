@@ -392,3 +392,296 @@ class BasketRepository:
         if cur.rowcount == 0:
             raise RecordNotFoundError(f"No basket with transaction_id={transaction_id}")
         self.logger.action(f"DELETE basket tx={transaction_id}")
+
+    # =====================================================================
+    # DATA FIXES: rejected rows and item merges (manager)
+    # =====================================================================
+    def rejected_rows(self, status: str | None = "open", limit: int = 200, offset: int = 0) -> list[dict]:
+        sql, params = "SELECT * FROM rejected_rows", []
+        if status:
+            sql, params = sql + " WHERE status = ?", [status]
+        sql += " ORDER BY line_no LIMIT ? OFFSET ?"
+        return [dict(r) for r in self.conn.execute(sql, [*params, int(limit), int(offset)])]
+
+    def rejected_counts(self) -> dict[str, int]:
+        counts = {"open": 0, "fixed": 0, "discarded": 0}
+        counts.update({r[0]: r[1] for r in self.conn.execute(
+            "SELECT status, COUNT(*) FROM rejected_rows GROUP BY status")})
+        return counts
+
+    def get_rejected(self, row_id: int) -> dict:
+        row = self.conn.execute("SELECT * FROM rejected_rows WHERE row_id = ?", (int(row_id),)).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"No rejected row with row_id={row_id}")
+        return dict(row)
+
+    def resolve_rejected(self, row_id: int, status: str, resolved_at: str, resolved_by: int | None = None,
+                         transaction_id: int | None = None) -> None:
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE rejected_rows SET status = ?, transaction_id = ?, resolved_by = ?, resolved_at = ? "
+                "WHERE row_id = ? AND status = 'open'",
+                (status, transaction_id, resolved_by, resolved_at, int(row_id)))
+        if cur.rowcount == 0:
+            raise RecordConflictError(f"Rejected row {row_id} is already resolved or does not exist")
+
+    def item_usage(self) -> dict[str, int]:
+        """item name -> number of baskets containing it (0 for unused names)."""
+        return {r[0]: r[1] for r in self.conn.execute(
+            "SELECT i.item_name, COUNT(bi.transaction_id) FROM items i "
+            "LEFT JOIN basket_items bi ON bi.item_id = i.item_id GROUP BY i.item_id")}
+
+    def merge_items(self, source: str, target: str) -> int:
+        """Move every line of ``source`` onto ``target`` and delete ``source``.
+
+        A basket holding both keeps one ``target`` line with the quantities
+        added. Runs in one transaction. Returns the number of lines moved.
+        O(L) in the number of source lines, each an indexed upsert.
+        """
+        source_id, target_id = self._item_id(source), self._item_id(target)
+        if source_id == target_id:
+            raise ValueError("Pick two different items to merge")
+        with self.conn:
+            moved = self.conn.execute("SELECT COUNT(*) FROM basket_items WHERE item_id = ?",
+                                      (source_id,)).fetchone()[0]
+            self.conn.execute(
+                "INSERT INTO basket_items(transaction_id, item_id, quantity) "
+                # "AND true": SQLite needs a WHERE before ON CONFLICT in INSERT ... SELECT, or it misreads ON.
+                "SELECT transaction_id, ?, quantity FROM basket_items WHERE item_id = ? AND true "
+                "ON CONFLICT(transaction_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity",
+                (target_id, source_id))
+            self.conn.execute("DELETE FROM basket_items WHERE item_id = ?", (source_id,))
+            self.conn.execute("DELETE FROM items WHERE item_id = ?", (source_id,))
+        self.logger.action(f"MERGE item '{source}' -> '{target}' ({moved} lines)")
+        return int(moved)
+
+    # =====================================================================
+    # PER-MEMBER QUERIES (personalised deals, a customer's own baskets)
+    # =====================================================================
+    def member_item_counts(self, member_id: int) -> tuple[int, dict[str, int]]:
+        """(number of the member's baskets, item -> baskets of theirs containing it)."""
+        n = self.conn.execute("SELECT COUNT(*) FROM transactions WHERE member_id = ?", (int(member_id),)).fetchone()[0]
+        counts = {r[0]: r[1] for r in self.conn.execute(
+            "SELECT i.item_name, COUNT(*) FROM transactions t "
+            "JOIN basket_items bi ON bi.transaction_id = t.transaction_id "
+            "JOIN items i ON i.item_id = bi.item_id WHERE t.member_id = ? GROUP BY i.item_id", (int(member_id),))}
+        return int(n), counts
+
+    def latest_purchase_date(self) -> str | None:
+        return self.conn.execute("SELECT MAX(purchase_date) FROM transactions").fetchone()[0]
+
+    def lapsed_members(self, before: str) -> pd.DataFrame:
+        """Members whose last basket is before ``before``, with their most-bought
+        item (ties broken alphabetically). Columns: member_id, last_date, baskets, favourite."""
+        return self._df(
+            """WITH last AS (
+                   SELECT member_id, MAX(purchase_date) AS last_date, COUNT(*) AS baskets
+                   FROM transactions GROUP BY member_id HAVING MAX(purchase_date) < ?),
+               fav AS (
+                   SELECT t.member_id, i.item_name,
+                          ROW_NUMBER() OVER (PARTITION BY t.member_id
+                                             ORDER BY COUNT(*) DESC, i.item_name) AS rank
+                   FROM transactions t JOIN basket_items bi ON bi.transaction_id = t.transaction_id
+                   JOIN items i ON i.item_id = bi.item_id
+                   WHERE t.member_id IN (SELECT member_id FROM last)
+                   GROUP BY t.member_id, i.item_id)
+               SELECT last.member_id, last.last_date, last.baskets, fav.item_name AS favourite
+               FROM last JOIN fav ON fav.member_id = last.member_id AND fav.rank = 1
+               ORDER BY last.member_id""", (before,))
+
+
+class UserRepository:
+    """SQL for accounts, sign-in codes, sessions and the audit log.
+
+    Kept apart from BasketRepository because it has a different lifetime:
+    these tables survive a CSV re-import (see sql/schema.sql). Business rules
+    (who may sign in, code expiry, roles) live in auth.py; this class only
+    reads and writes rows. All timestamps are passed in by the caller, so tests
+    can control the clock.
+    """
+
+    USER_COLUMNS = "user_id, email, role, member_id, display_name, active, created_at, created_by"
+
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        return self.db.connection
+
+    # ---- users ------------------------------------------------------------
+    def get_user(self, user_id: int) -> dict | None:
+        row = self.conn.execute(f"SELECT {self.USER_COLUMNS} FROM users WHERE user_id = ?",
+                                (int(user_id),)).fetchone()
+        return None if row is None else dict(row)
+
+    def find_user_by_email(self, email: str) -> dict | None:
+        row = self.conn.execute(f"SELECT {self.USER_COLUMNS} FROM users WHERE email = ?", (email,)).fetchone()
+        return None if row is None else dict(row)
+
+    def find_user_by_member(self, member_id: int) -> dict | None:
+        row = self.conn.execute(f"SELECT {self.USER_COLUMNS} FROM users WHERE member_id = ?",
+                                (int(member_id),)).fetchone()
+        return None if row is None else dict(row)
+
+    def list_users(self, role: str | None = None) -> list[dict]:
+        sql = f"SELECT {self.USER_COLUMNS} FROM users"
+        params: tuple = ()
+        if role:
+            sql, params = sql + " WHERE role = ?", (role,)
+        return [dict(r) for r in self.conn.execute(sql + " ORDER BY role DESC, email", params)]
+
+    def create_user(self, email: str, role: str, created_at: str, member_id: int | None = None,
+                    display_name: str | None = None, created_by: int | None = None) -> int:
+        try:
+            with self.conn:
+                cur = self.conn.execute(
+                    "INSERT INTO users(email, role, member_id, display_name, created_at, created_by) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (email, role, member_id, display_name, created_at, created_by))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError(f"An account for {email} or member {member_id} already exists") from exc
+        return int(cur.lastrowid)
+
+    def update_user(self, user_id: int, **fields) -> None:
+        """Change any of email, role, member_id, display_name, active."""
+        allowed = {"email", "role", "member_id", "display_name", "active"}
+        changes = {k: v for k, v in fields.items() if k in allowed}
+        if not changes:
+            return
+        # Column names come from the fixed `allowed` set, never from the caller's text.
+        sets = ", ".join(f"{column} = ?" for column in changes)
+        try:
+            with self.conn:
+                cur = self.conn.execute(f"UPDATE users SET {sets} WHERE user_id = ?",
+                                        (*changes.values(), int(user_id)))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError("Another account already has that email or member number") from exc
+        if cur.rowcount == 0:
+            raise RecordNotFoundError(f"No user with user_id={user_id}")
+
+    def next_member_id(self) -> int:
+        """One more than the largest member number in the data or on an account."""
+        row = self.conn.execute(
+            "SELECT MAX(m) FROM (SELECT MAX(member_id) AS m FROM members "
+            "UNION ALL SELECT MAX(member_id) FROM users)").fetchone()
+        return int(row[0] or 0) + 1
+
+    def members_without_account(self) -> list[int]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT member_id FROM members WHERE member_id NOT IN "
+            "(SELECT member_id FROM users WHERE member_id IS NOT NULL) ORDER BY member_id")]
+
+    def create_customers(self, rows: list[tuple[str, int]], created_at: str) -> int:
+        """Bulk insert (email, member_id) customer accounts; existing ones are skipped."""
+        with self.conn:
+            cur = self.conn.executemany(
+                "INSERT OR IGNORE INTO users(email, role, member_id, created_at) VALUES (?, 'customer', ?, ?)",
+                [(email, member, created_at) for email, member in rows])
+        return cur.rowcount
+
+    # ---- one-time codes -----------------------------------------------------
+    def put_otp(self, email: str, salt: str, code_hash: str, sent_at: str, expires_at: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO otp_codes(email, salt, code_hash, sent_at, expires_at, attempts) "
+                "VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(email) DO UPDATE SET salt = excluded.salt, "
+                "code_hash = excluded.code_hash, sent_at = excluded.sent_at, "
+                "expires_at = excluded.expires_at, attempts = 0",
+                (email, salt, code_hash, sent_at, expires_at))
+
+    def get_otp(self, email: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM otp_codes WHERE email = ?", (email,)).fetchone()
+        return None if row is None else dict(row)
+
+    def count_otp_attempt(self, email: str) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE email = ?", (email,))
+
+    def delete_otp(self, email: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM otp_codes WHERE email = ?", (email,))
+
+    # ---- sessions -----------------------------------------------------------
+    def create_session(self, token_hash: str, user_id: int, created_at: str, expires_at: str) -> None:
+        with self.conn:
+            self.conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                              (token_hash, int(user_id), created_at, expires_at))
+
+    def session_user(self, token_hash: str, now: str) -> dict | None:
+        """The active user behind an unexpired session, or None."""
+        row = self.conn.execute(
+            f"SELECT {', '.join('u.' + c.strip() for c in self.USER_COLUMNS.split(','))} "
+            "FROM sessions s JOIN users u ON u.user_id = s.user_id "
+            "WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1", (token_hash, now)).fetchone()
+        return None if row is None else dict(row)
+
+    def delete_session(self, token_hash: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def delete_sessions_for(self, user_id: int) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM sessions WHERE user_id = ?", (int(user_id),))
+
+    # ---- audit log ----------------------------------------------------------
+    def add_audit(self, at: str, user_id: int | None, action: str, detail: str = "") -> None:
+        with self.conn:
+            self.conn.execute("INSERT INTO audit_log(at, user_id, action, detail) VALUES (?, ?, ?, ?)",
+                              (at, user_id, action, detail))
+
+    def audit_entries(self, limit: int = 100, offset: int = 0) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT a.audit_id, a.at, a.user_id, u.email, a.action, a.detail "
+            "FROM audit_log a LEFT JOIN users u ON u.user_id = a.user_id "
+            "ORDER BY a.audit_id DESC LIMIT ? OFFSET ?", (int(limit), int(offset)))]
+
+
+class DealRepository:
+    """SQL for published deals. Rules (what a good deal is) live in deals.py."""
+
+    COLUMNS = ("deal_id, kind, trigger_item, target_item, discount_pct, title, status, est_reach, "
+               "est_extra_sales, created_by, created_at")
+
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        return self.db.connection
+
+    def list_deals(self, status: str | None = None) -> list[dict]:
+        sql, params = f"SELECT {self.COLUMNS} FROM deals", ()
+        if status:
+            sql, params = sql + " WHERE status = ?", (status,)
+        return [dict(r) for r in self.conn.execute(sql + " ORDER BY deal_id DESC", params)]
+
+    def get_deal(self, deal_id: int) -> dict:
+        row = self.conn.execute(f"SELECT {self.COLUMNS} FROM deals WHERE deal_id = ?", (int(deal_id),)).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"No deal with deal_id={deal_id}")
+        return dict(row)
+
+    def create_deal(self, deal: dict, created_by: int | None, created_at: str) -> int:
+        try:
+            with self.conn:
+                cur = self.conn.execute(
+                    "INSERT INTO deals(kind, trigger_item, target_item, discount_pct, title, est_reach, "
+                    "est_extra_sales, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (deal["kind"], deal.get("trigger_item"), deal["target_item"], int(deal["discount_pct"]),
+                     deal["title"], int(deal.get("est_reach", 0)), float(deal.get("est_extra_sales", 0)),
+                     created_by, created_at))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError("That deal is already live") from exc
+        return int(cur.lastrowid)
+
+    def update_deal(self, deal_id: int, status: str | None = None, discount_pct: int | None = None) -> None:
+        self.get_deal(deal_id)
+        try:
+            with self.conn:
+                if status is not None:
+                    self.conn.execute("UPDATE deals SET status = ? WHERE deal_id = ?", (status, int(deal_id)))
+                if discount_pct is not None:
+                    self.conn.execute("UPDATE deals SET discount_pct = ? WHERE deal_id = ?",
+                                      (int(discount_pct), int(deal_id)))
+        except sqlite3.IntegrityError as exc:
+            raise RecordConflictError("The same deal is already live") from exc
