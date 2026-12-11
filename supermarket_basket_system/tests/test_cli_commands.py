@@ -258,3 +258,65 @@ def test_seed_customers_after_import(empty_cli):
     code, out, _ = empty_cli("user", "seed-customers")
     assert code == 0 and "Created 3" in out
     assert "member3@example.com" in empty_cli("user", "list")[1]
+
+
+# ---- manager commands added with sign-in, data fixes, deals and layout --------
+def test_user_set_and_member_commands(run):
+    run("user", "add", "s@shop.test", "--role", "customer", "--member", "2")
+    code, out, _ = run("user", "set", "s@shop.test", "--unlink")
+    assert code == 0 and "member=None" in out
+    assert run("user", "member", "s@shop.test", "1")[1] == "s@shop.test is member 1."
+    assert run("user", "member", "s@shop.test")[0] == 1                    # only one choice
+    code, out, _ = run("user", "set", "s@shop.test", "--role", "staff", "--disable", "--new-email", "S2@Shop.test")
+    assert code == 0 and "s2@shop.test: role=staff" in out and "active=False" in out
+    assert run("user", "set", "nobody@shop.test", "--enable")[0] == 1
+    assert run("user", "set", "s2@shop.test", "--enable", "--disable")[0] == 1
+    audit = run("audit", "-k", "3")[1]
+    assert "UPDATE_USER" in audit and "CLI" in audit
+
+
+def test_issues_fix_and_discard(run):
+    code, out, _ = run("issues")
+    assert code == 0 and out.startswith("open 2, fixed 0, discarded 0")
+    assert run("fix-row", "2", "4", "2015-09-09", "Eggs") == (0, "Added as basket 5.", "")
+    assert run("fix-row", "2", "4", "2015-09-09", "eggs")[0] == 1          # already fixed
+    assert run("discard-row", "1") == (0, "Discarded.", "")
+    assert run("issues", "--status", "fixed")[1].startswith("open 0, fixed 1, discarded 1")
+    assert "eggs" in run("basket", "5")[1]
+
+
+def test_similar_items_and_merge(run):
+    run("add", "5", "2015-03-01", "jams")
+    assert "jams" in run("similar-items", "--min-similarity", "0.8")[1]
+    assert run("merge", "jams", "jam")[0] == 1                              # needs --yes
+    assert run("merge", "jams", "jam", "--yes") == (0, "Moved 1 basket lines.", "")
+    assert run("merge", "jams", "jam", "--yes")[0] == 1                     # gone now
+
+
+def test_deal_commands(run):
+    # The tiny data spans 6 weeks, so no member is 180 days lapsed and no pair has 10 shared baskets:
+    # suggestions are empty here (the engine itself is tested in test_deals.py).
+    assert run("deals", "suggest", "--kind", "winback") == (0, "(no rows)", "")
+    code, out, _ = run("deals", "publish", "bundle", "jam", "--trigger", "Bread", "--discount", "10")
+    assert (code, out) == (0, "Published deal 1: Buy bread, get 10% off jam")
+    assert run("deals", "publish", "bundle", "jam", "--trigger", "bread", "--discount", "10")[0] == 1  # already live
+    assert run("deals", "publish", "bundle", "jam", "--discount", "10")[0] == 1      # bundle needs a trigger
+    assert run("deals", "publish", "winback", "caviar", "--discount", "10")[0] == 1  # unknown item
+    assert "Buy bread" in run("deals", "list")[1]
+    assert "both bread and jam" in run("deals", "for-member", "1")[1]
+    assert run("deals", "for-member", "99")[0] == 1
+    assert run("deals", "set", "1", "--status", "ended") == (0, "Deal 1: ended, 10% off", "")
+    assert run("deals", "set", "1")[0] == 1
+    assert run("deals", "list")[1] == "(no rows)"
+
+
+def test_layout_command(run):
+    code, out, _ = run("layout", "--min-co", "2", "--min-lift", "1.0")
+    assert code == 0 and "bread, butter" in out and "Anchors" in out and "Strongest pairs" in out
+    assert run("layout", "--zone-size", "1")[0] == 1
+
+
+def test_manager_commands_need_data(empty_cli):
+    assert empty_cli("deals", "list")[0] == 1
+    assert empty_cli("layout")[0] == 1
+    assert empty_cli("audit")[0] == 0                                       # works on an empty database

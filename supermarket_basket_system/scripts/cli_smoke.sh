@@ -37,4 +37,14 @@ check 0 add 1000 2015-07-01 tea
 check 1 delete-basket 1                          # needs --yes
 check 2 records --month 13                       # argparse usage error
 check 0 export csv
+check 0 user add smoke@example.com --role manager
+check 0 user set smoke@example.com --role staff
+check 0 issues
+check 0 similar-items
+check 1 merge "whole milk" "yogurt"                # needs --yes
+check 0 deals suggest -k 3
+check 0 deals publish bundle sausage --trigger yogurt --discount 15
+check 0 deals for-member 1000
+check 0 layout -k 3
+check 0 audit -k 5
 echo "CLI smoke test passed"

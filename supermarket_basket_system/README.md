@@ -4,6 +4,45 @@ A WM9QF-15 *Programming for AI* starter project. It loads supermarket basket dat
 
 > See **ASSIGNMENT_GUIDE.md** for an explanation of the brief and the plan, **LEARNING_RESOURCES.md** for videos and articles for each learning objective, and **REFERENCES.md** for the citations (`[R#]` in the code).
 
+## Launch the app (quick start)
+
+From the `supermarket_basket_system` folder. Needs Python 3.11+ and Node.js 20.19+ or 22.12+.
+
+**1. One-time setup**
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+(cd frontend && npm ci)
+cp -n .env.example .env                               # then edit .env (step 2)
+python main.py import                                 # load the CSV into output/basket.db
+```
+
+**2. Settings in `.env`** (Git ignores it; every line is optional)
+
+| Setting | What it does |
+|---|---|
+| `BASKET_MOCK_LOGIN=1` | Demo buttons on the log-in page: Manager, Staff, or any member number. No email needed. **Never on a real server.** |
+| `BASKET_MANAGER_EMAILS` | These addresses become managers when they log in |
+| `BASKET_SMTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FROM` | Email sign-in codes. Without them, codes print in the API terminal on a line starting `MAIL` |
+| `BASKET_GOOGLE_CLIENT_ID` | Google sign-in. Google Cloud Console → Credentials → OAuth client ID, type "Web application"; add `http://localhost` and `http://localhost:5173` as JavaScript origins. No redirect URI and no client secret: the browser receives an ID token and the API checks it with Google |
+
+**3. Start it** (two terminals, both in this folder)
+
+```bash
+.venv/bin/uvicorn api.main:app --env-file .env --port 8000    # terminal 1: API, docs at http://localhost:8000/docs
+cd frontend && npm run dev                                     # terminal 2: dashboard
+```
+
+**4. Open http://localhost:5173** (use `localhost`, not `127.0.0.1`, or Google sign-in refuses the origin).
+
+* **Log in** with the demo buttons, or with an email code / Google.
+* **Sign up** for a new shopper account, then link an existing member number or create a new one (asked once).
+* Without demo sign-in, make the first manager from the shell: `python main.py user add you@example.com --role manager`.
+
+**Stop** with Ctrl+C in each terminal. `python main.py import` reloads the CSV (it discards basket edits; accounts,
+deals and the audit log are kept).
+
 ## Installation
 
 ```bash
@@ -40,6 +79,12 @@ The one-shot commands call the same methods as the menu, so they can be scripted
 | Algorithms | `also-bought "whole milk"`, `recommend bread butter`, `pairs -k 5 [--by excess]`, `associations`, `itemsets --max-size 3`, `check-pair A B`, `related ITEM`, `hubs`, `clusters --min-weight 50` |
 | CRUD | `add MEMBER DATE ITEM`, `set-quantity TX ITEM N`, `rename OLD NEW`, `move TX DATE`, `remove-item TX ITEM`, `delete-basket TX --yes`, `basket TX` |
 | Charts and export | `python main.py charts --focus "whole milk"`, `python main.py export excel` |
+| Accounts | `user add EMAIL --role manager`, `user list`, `user seed-customers`, `user token EMAIL`, `user set EMAIL --role staff\|--disable\|--enable\|--member N\|--unlink\|--new-email E`, `user member EMAIL [N]`, `audit -k 20` |
+| Fix data | `issues [--status open]`, `fix-row ROW MEMBER DATE ITEM`, `discard-row ROW`, `similar-items --min-similarity 0.85`, `merge SOURCE TARGET --yes` |
+| Deals | `deals suggest --kind bundle\|slow_mover\|winback`, `deals list`, `deals publish bundle sausage --trigger yogurt --discount 15`, `deals set ID --status paused`, `deals for-member 1000` |
+| Layout | `layout --min-co 20 --min-lift 1.1 --zone-size 6` |
+
+The CLI needs no sign-in (whoever can run it can already edit the database file); its changes go to the audit log as `CLI`.
 
 Exit codes: 0 success, 1 a handled error (unknown item, conflict, empty database), 2 a bad argument.
 

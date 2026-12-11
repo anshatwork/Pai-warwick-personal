@@ -30,11 +30,32 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, timedelta
 
-from .repository import BasketRepository
+from .data_cleaner import DataCleaner
+from .repository import BasketRepository, RecordNotFoundError
 from .structures import ItemCooccurrenceGraph
 from .structures.top_k_heap import TopKHeap
 
 KINDS = ("bundle", "slow_mover", "winback")
+
+
+def prepare_deal(kind: str, target_item: str, discount_pct: int, known_items: set[str],
+                 trigger_item: str | None = None, title: str | None = None,
+                 est_reach: int = 0, est_extra_sales: float = 0.0) -> dict:
+    """Check and normalise a deal before it is stored (shared by the API and the CLI)."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+    if not 1 <= int(discount_pct) <= 90:
+        raise ValueError("Discount must be from 1 to 90 percent")
+    target, trigger = DataCleaner.normalise_item(target_item), DataCleaner.normalise_item(trigger_item) or None
+    for name in (target, trigger):
+        if name is not None and name not in known_items:
+            raise RecordNotFoundError(f"Unknown item '{name}'")
+    if kind != "winback" and trigger is None:
+        raise ValueError("A bundle or slow-mover deal needs a trigger item")
+    if not title:
+        title = f"Buy {trigger}, get {discount_pct}% off {target}" if trigger else f"{discount_pct}% off {target}"
+    return {"kind": kind, "trigger_item": trigger, "target_item": target, "discount_pct": int(discount_pct),
+            "title": title, "est_reach": int(est_reach), "est_extra_sales": float(est_extra_sales)}
 
 
 def discount_for(confidence: float, lift: float, max_discount: int = 25) -> int:
