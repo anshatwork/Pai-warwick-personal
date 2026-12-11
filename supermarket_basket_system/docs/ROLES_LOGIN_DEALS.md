@@ -60,7 +60,8 @@ shared function, so codes and Google can never disagree about who is a manager.
 **Demo sign-in** (`BASKET_MOCK_LOGIN=1` only): `mock-manager@example.com`, `mock-staff@example.com`, or the customer
 account for any existing member number, created on first use and audited as `MOCK_SIGN_IN`.
 
-**Choosing a member number.** An unknown email becomes a customer with no member number, and is asked once to either:
+**Choosing a member number.** Every shopper sign-up (new or existing account) lands on the member page. An account with
+a number can keep it or switch (one transaction, so a taken number keeps the old link). Otherwise the shopper can either:
 
 * **claim an existing number** that no real account holds (the unused `member<ID>@example.com` placeholder is removed), or
 * **join as a new member**: the next free number is added to the `members` directory (and re-added after a CSV re-import).

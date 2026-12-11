@@ -111,6 +111,10 @@ the exact day they happened. Review and correct anything that does not match wha
   30 at a time) so a demo user picks a real one instead of guessing. It is off otherwise (404), because it lists members to
   anyone who asks; the box then falls back to a plain number field.
 
+- **Every sign-up lands on the member page**, even for an account that already has a number (it can keep or switch it).
+  Found when signing up again with a Gmail account that had claimed a number earlier: it went straight in and the page
+  never showed. Switching is one transaction, so if the new number is taken the old one is kept.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
@@ -170,6 +174,9 @@ the exact day they happened. Review and correct anything that does not match wha
 - **A mistyped address like `#/mez` showed the landing page and kept the bad address**, while `#/me` went to Log in, so two
   typos behaved differently. Found by trying both in the browser. Unknown addresses now redirect to `#/`, replacing the history
   entry so Back does not return to the typo.
+
+- **The Google button was drawn twice in development.** React runs effects twice in development, and each run added a
+  button to the same box. The box is now cleared before drawing.
 
 ## Known limitations (not fixed)
 - Re-importing the CSV rebuilds the tables and discards all edits.
