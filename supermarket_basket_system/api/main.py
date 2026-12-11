@@ -23,6 +23,7 @@ from .routers import (
     edits,
     exports,
     health,
+    layout,
     records,
     users,
 )
@@ -54,6 +55,7 @@ def create_app(allowed_origins: list[str] | None = None) -> FastAPI:
     app.include_router(edits.router, prefix="/api")
     app.include_router(admin.router, prefix="/api")
     app.include_router(deals.router, prefix="/api")  # roles checked per route; /me is for any signed-in member
+    app.include_router(layout.router, prefix="/api")  # managers
     return app
 
 

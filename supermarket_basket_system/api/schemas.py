@@ -328,3 +328,37 @@ class MemberProfile(BaseModel):
     member_id: int
     baskets: int
     favourites: list[ItemFrequency]
+
+
+# ---- store layout (manager) ---------------------------------------------------
+class LayoutLink(BaseModel):
+    item_a: str
+    item_b: str
+    co_baskets: int
+    lift: float
+    confidence_a_to_b: float
+    confidence_b_to_a: float
+
+
+class LayoutZone(BaseModel):
+    zone: int
+    items: list[str]
+    links: list[LayoutLink]
+    mean_lift: float
+    reach_at_least: int
+
+
+class Anchor(BaseModel):
+    item: str
+    baskets: int
+    share: float
+
+
+class LayoutReport(BaseModel):
+    baskets: int
+    items: int
+    candidate_links: int
+    items_in_zones: int
+    pairs: list[LayoutLink]
+    zones: list[LayoutZone]
+    anchors: list[Anchor]

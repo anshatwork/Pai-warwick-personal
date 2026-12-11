@@ -76,6 +76,12 @@ the exact day they happened. Review and correct anything that does not match wha
   cross-site-scripting bug could read it. Sessions expire after 7 days and can be revoked.
 - **Roles in the frontend only choose what to show.** Hiding a tab is not access control; every route checks the role again.
 
+- **Layout zones by size-capped Kruskal + union-find** (`placement.py`). Pairs are ranked by lift with at least 20 shared
+  baskets, then joined strongest first unless the zone would pass 6 items. Rejected: DFS connected components above a weight
+  threshold (the existing clusters), which on this data either form one large component around whole milk or nothing, because
+  they use counts (popularity) rather than lift. On `Supermarket_dataset_PAI.csv` (run 2026-12-11) the defaults give 33 links
+  and 11 zones covering 36 of 167 items, in under 1 ms after the graph is built.
+
 ## Problems found
 - **Renaming an item to an existing name raised `sqlite3.IntegrityError`** (found while writing the edit routes). Same for moving a basket onto a
   date where the member already has a basket. Both now raise `RecordConflictError`, which the API returns as 409 and the CLI shows as a message.
