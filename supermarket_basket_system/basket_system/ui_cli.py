@@ -199,10 +199,11 @@ class UserInterface:
         self.out(" a) also bought with item      b) recommend for several items\n"
               " c) top-k product pairs (heap) d) frequent bundles (Apriori)\n"
               " e) are two items co-purchased? f) related items (BFS)\n"
-              " g) hub items (degree)         h) product clusters (DFS)")
+              " g) hub items (degree)         h) product clusters (DFS)\n"
+              " i) strongest associations: pairs bought together most above chance")
         op = (self.ask_text("Choice") or "").lower()
         alg, cfg = self.app.algorithms, self.app.config
-        if op == "a":
+        if op == "a":  # ranked by excess: shared baskets above chance, not popularity
             self.show(alg.also_bought(self.ask_text("Item"), cfg.top_k), "also_bought")
         elif op == "b":
             items = [s for s in (self.ask_text("Items (comma separated)") or "").split(",") if s.strip()]
@@ -223,6 +224,9 @@ class UserInterface:
             self.show(alg.hub_items(cfg.top_k), "hub_items")
         elif op == "h":
             self.show(alg.product_clusters(self.ask_int("Min edge weight", minimum=1)), "clusters")
+        elif op == "i":
+            self.show(alg.association_summary(cfg.min_pair_support), "association_summary")
+            self.show(alg.top_pairs(cfg.top_k, cfg.min_pair_support, by="excess"), "strongest_pairs")
         self.out(f"  timings: { {k: round(v, 4) for k, v in alg.timings.items()} }")
 
     def charts(self) -> None:

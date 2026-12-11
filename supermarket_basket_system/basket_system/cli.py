@@ -23,9 +23,12 @@ from pathlib import Path
 import pandas as pd
 
 from .app import BasketApplication
+from .auth import AuthService
 from .config import AppConfig
 from .data_cleaner import DataCleaner
-from .repository import RecordNotFoundError
+from .mailer import mailer_from_env
+from .repository import RecordNotFoundError, UserRepository
+from .structures import RANKINGS
 from .ui_cli import UserInterface
 
 EXIT_OK, EXIT_ERROR = 0, 1
@@ -92,14 +95,21 @@ def build_parser() -> argparse.ArgumentParser:
                                     "basket-sizes", "repeat"])
     p.add_argument("-k", type=_positive, help="rows for top-n reports (default top_k)")
 
-    p = command("also-bought", "items most often bought with ITEM (graph)", table=True)
+    p = command("also-bought", "items bought with ITEM, strongest association first (graph)", table=True)
     p.add_argument("item")
     p.add_argument("-k", type=_positive)
+    p.add_argument("--by", choices=RANKINGS, default="excess",
+                   help="ranking (default excess: shared baskets above chance)")
     p = command("recommend", "items to suggest for a basket (graph)", table=True)
     p.add_argument("items", nargs="+")
     p.add_argument("-k", type=_positive)
+    p.add_argument("--by", choices=RANKINGS, default="excess")
     p = command("pairs", "top-k co-purchased pairs (graph + heap)", table=True)
     p.add_argument("-k", type=_positive)
+    p.add_argument("--min-support", type=_positive)
+    p.add_argument("--by", choices=[r for r in RANKINGS if r != "confidence"], default="count",
+                   help="count = most common (default); excess or lift = strongest association")
+    p = command("associations", "how many pairs are bought together more often than chance", table=True)
     p.add_argument("--min-support", type=_positive)
     p = command("itemsets", "frequent itemsets (Apriori)", table=True)
     p.add_argument("-k", type=_positive)
@@ -149,6 +159,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="required: confirms the deletion")
     p = command("basket", "show one basket", table=True)
     p.add_argument("transaction", type=int)
+
+    p = command("user", "manage sign-in accounts (see docs/ROLES_LOGIN_DEALS.md)")
+    users = p.add_subparsers(dest="user_command", metavar="action", required=True)
+    u = users.add_parser("add", help="create an account")
+    u.add_argument("email")
+    u.add_argument("--role", choices=["customer", "staff", "manager"], default="staff")
+    u.add_argument("--member", type=_positive, help="member number (customers)")
+    users.add_parser("list", help="list accounts")
+    users.add_parser("seed-customers", help="give every member a member<ID>@example.com account")
+    u = users.add_parser("token", help="print a session token for an account (for scripts)")
+    u.add_argument("email")
     return parser
 
 
@@ -178,9 +199,10 @@ def _table(app: BasketApplication, args: argparse.Namespace) -> pd.DataFrame | N
             year=args.year, min_size=args.min_size, max_size=args.max_size, limit=args.limit or None),
         "sql": lambda: repo.run_select(args.query),
         "report": lambda: reports[args.name](),
-        "also-bought": lambda: alg.also_bought(_known(app, args.item)[0], k),
-        "recommend": lambda: alg.recommend(_known(app, *args.items), k),
-        "pairs": lambda: alg.top_pairs(k, support or cfg.min_pair_support),
+        "also-bought": lambda: alg.also_bought(_known(app, args.item)[0], k, args.by),
+        "recommend": lambda: alg.recommend(_known(app, *args.items), k, args.by),
+        "pairs": lambda: alg.top_pairs(k, support or cfg.min_pair_support, args.by),
+        "associations": lambda: alg.association_summary(support or cfg.min_pair_support),
         "itemsets": lambda: alg.frequent_itemsets(support or cfg.min_itemset_support,
                                                   args.max_size or cfg.max_itemset_size, k),
         "related": lambda: alg.related_items_bfs(_known(app, args.item)[0], args.depth,
@@ -224,9 +246,13 @@ def run_demo(app: BasketApplication, csv: Path | None, out: Printer = print) -> 
     out(f"Cleaning report: {report.as_dict()}")
     out(f"\nOverview\n{app.analytics.overview().to_string(index=False)}")
     cfg = app.config
-    out(f"\nTop pairs (graph + heap)\n{app.algorithms.top_pairs(3, cfg.min_pair_support).to_string(index=False)}")
+    alg = app.algorithms
+    out(f"\nTop pairs by count (graph + heap)\n{alg.top_pairs(3, cfg.min_pair_support).to_string(index=False)}")
+    out(f"\nStrongest associations (shared baskets above chance)\n"
+        f"{alg.top_pairs(3, cfg.min_pair_support, by='excess').to_string(index=False)}")
+    out(f"\nPairs above chance\n{alg.association_summary(cfg.min_pair_support).to_string(index=False)}")
     top_item = app.analytics.most_frequent_items(1)["item_name"].iloc[0]
-    out(f"\nAlso bought with '{top_item}'\n{app.algorithms.also_bought(top_item, 5).to_string(index=False)}")
+    out(f"\nAlso bought with '{top_item}' (above chance first)\n{alg.also_bought(top_item, 5).to_string(index=False)}")
     itemsets = app.algorithms.frequent_itemsets(cfg.min_itemset_support, cfg.max_itemset_size, 5)
     out(f"\nFrequent itemsets (Apriori)\n{itemsets.to_string(index=False)}")
     out(f"\nTimings (s): { {k: round(v, 4) for k, v in app.algorithms.timings.items()} }")
@@ -235,8 +261,27 @@ def run_demo(app: BasketApplication, csv: Path | None, out: Printer = print) -> 
     out(f"excel: {app.exporter.to_excel(app.full_report(), 'basket_report')}")
 
 
+def _user(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
+    """Account commands. Whoever can run the CLI can already edit the database
+    file, so these need no sign-in."""
+    auth = AuthService(UserRepository(app.db), mailer_from_env())
+    if args.user_command == "add":
+        user = auth.add_user(args.email, args.role, member_id=args.member)
+        out(f"Added {user['email']} as {user['role']} (user {user['user_id']}).")
+    elif args.user_command == "list":
+        rows = auth.users.list_users()
+        out(pd.DataFrame(rows).to_string(index=False) if rows else "(no accounts)")
+    elif args.user_command == "seed-customers":
+        out(f"Created {auth.seed_customers()} customer accounts.")
+    else:
+        out(auth.issue_session(args.email).token)
+
+
 def dispatch(app: BasketApplication, args: argparse.Namespace, out: Printer) -> None:
     """Runs one parsed command. Raises ValueError etc.; main() turns those into exit codes."""
+    if args.command == "user":
+        _user(app, args, out)
+        return
     if args.command == "import":
         for key, value in app.import_csv(args.csv).as_dict().items():
             out(f"{key:<24}{value}")

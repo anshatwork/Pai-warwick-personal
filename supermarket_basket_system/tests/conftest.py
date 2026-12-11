@@ -14,10 +14,15 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from api.auth import get_mailer  # noqa: E402
 from api.dependencies import get_config  # noqa: E402
 from api.main import create_app  # noqa: E402
 from basket_system.app import BasketApplication  # noqa: E402
+from basket_system.auth import AuthService  # noqa: E402
 from basket_system.config import AppConfig  # noqa: E402
+from basket_system.database import DatabaseManager  # noqa: E402
+from basket_system.mailer import ConsoleMailer  # noqa: E402
+from basket_system.repository import UserRepository  # noqa: E402
 
 # 4 baskets: bread+butter appear together in 3 of them.
 RAW_ROWS = [
@@ -55,10 +60,31 @@ def make_config(tmp_path, csv=None) -> AppConfig:
                      chart_dir=tmp_path / "charts", log_file=tmp_path / "log.txt")
 
 
-def client_for(config: AppConfig) -> TestClient:
+def sign_in_as(config: AppConfig, email: str, role: str) -> str:
+    """Create an account (if needed) straight in the database and return a
+    session token, skipping the emailed code. Used to test as each role."""
+    db = DatabaseManager(config.database, config.schema)
+    try:
+        db.create_schema()
+        auth = AuthService(UserRepository(db), ConsoleMailer())
+        if auth.users.find_user_by_email(email) is None:
+            auth.add_user(email, role)
+        return auth.issue_session(email).token
+    finally:
+        db.close()
+
+
+def client_for(config: AppConfig, role: str | None = "manager", mailer: ConsoleMailer | None = None) -> TestClient:
+    """API client signed in as ``role`` (None: not signed in)."""
     app = create_app()
     app.dependency_overrides[get_config] = lambda: config
-    return TestClient(app)
+    outbox = mailer or ConsoleMailer()
+    app.dependency_overrides[get_mailer] = lambda: outbox
+    client = TestClient(app)
+    client.outbox = outbox  # tests read sent codes here
+    if role:
+        client.headers["Authorization"] = f"Bearer {sign_in_as(config, f'{role}@test.example', role)}"
+    return client
 
 
 @pytest.fixture

@@ -5,9 +5,41 @@ import { itemIcon } from "../../itemIcons";
 
 type Props = { pairs: ItemPair[]; onSelect?: (item: string) => void };
 
+/** Line width uses baskets above chance when every pair is above chance, else shared baskets. */
+const strength = (p: ItemPair, byExcess: boolean) => (byExcess ? p.excess : p.baskets);
+
+/** Items in depth-first order over the links, so partners sit side by side on the ring. */
+function ringOrder(pairs: ItemPair[]): string[] {
+  const adj = new Map<string, string[]>();
+  for (const p of pairs) {
+    adj.set(p.item_a, [...(adj.get(p.item_a) ?? []), p.item_b]);
+    adj.set(p.item_b, [...(adj.get(p.item_b) ?? []), p.item_a]);
+  }
+  const roots = [...adj.keys()].sort((a, b) => adj.get(b)!.length - adj.get(a)!.length || a.localeCompare(b));
+  const seen = new Set<string>();
+  const order: string[] = [];
+  for (const root of roots) {
+    if (seen.has(root)) continue;
+    const stack = [root];
+    seen.add(root);
+    while (stack.length) {
+      const node = stack.pop()!;
+      order.push(node);
+      for (const n of [...adj.get(node)!].sort().reverse()) {
+        if (!seen.has(n)) {
+          seen.add(n);
+          stack.push(n);
+        }
+      }
+    }
+  }
+  return order;
+}
+
 /**
  * Items on a circle, linked when they share baskets; line width follows the
- * number of shared baskets. A circle layout needs no force simulation, and
+ * baskets above chance (or shared baskets, if some pair is below chance).
+ * Linked items are placed next to each other. A circle layout needs no force simulation, and
  * keeps every label readable. Hover or focus an item to isolate its links.
  */
 export default function PairNetwork({ pairs, onSelect }: Props) {
@@ -20,21 +52,17 @@ export default function PairNetwork({ pairs, onSelect }: Props) {
   const compact = size < 480;
   const r = compact ? c - 22 : c - 92;
 
+  const byExcess = pairs.length > 0 && pairs.every((p) => p.excess > 0);
   const { nodes, maxBaskets } = useMemo(() => {
-    const degree = new Map<string, number>();
-    for (const p of pairs) {
-      degree.set(p.item_a, (degree.get(p.item_a) ?? 0) + p.baskets);
-      degree.set(p.item_b, (degree.get(p.item_b) ?? 0) + p.baskets);
-    }
-    const names = [...degree.keys()].sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0));
+    const names = ringOrder(pairs);
     const pos = new Map(
       names.map((n, i) => {
         const a = (i / names.length) * Math.PI * 2 - Math.PI / 2;
         return [n, { a, x: Math.cos(a), y: Math.sin(a) }];
       }),
     );
-    return { nodes: pos, maxBaskets: Math.max(...pairs.map((p) => p.baskets), 1) };
-  }, [pairs]);
+    return { nodes: pos, maxBaskets: Math.max(...pairs.map((p) => strength(p, byExcess)), 1) };
+  }, [pairs, byExcess]);
 
   const linked = (p: ItemPair) => !focus || p.item_a === focus || p.item_b === focus;
   const neighbours = new Set(pairs.filter((p) => focus && linked(p)).flatMap((p) => [p.item_a, p.item_b]));
@@ -51,10 +79,11 @@ export default function PairNetwork({ pairs, onSelect }: Props) {
               key={`${p.item_a}|${p.item_b}`}
               d={`M${c + a.x * r},${c + a.y * r} Q${c},${c} ${c + b.x * r},${c + b.y * r}`}
               className={`net-edge${on ? (focus ? " net-edge-on" : "") : " net-edge-off"}`}
-              strokeWidth={1 + (p.baskets / maxBaskets) * 7}
+              strokeWidth={1 + (strength(p, byExcess) / maxBaskets) * 7}
             >
               <title>
-                {p.item_a} and {p.item_b}: {p.baskets.toLocaleString("en-GB")} shared baskets, lift {p.lift}
+                {p.item_a} and {p.item_b}: {p.baskets.toLocaleString("en-GB")} shared baskets
+                {p.excess >= 0 ? `, ${p.excess} above chance` : `, ${-p.excess} below chance`}, lift {p.lift}
               </title>
             </path>
           );

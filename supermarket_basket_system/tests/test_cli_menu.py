@@ -209,6 +209,8 @@ def test_top_pairs_itemsets_hubs_clusters(app):
     assert set(ui.last_result["item"][:2]) == {"bread", "butter"}
     _, ui = run_menu(app, "8", "h", "2")
     assert ui.last_result.iloc[0]["items"] == "bread, butter"
+    _, ui = run_menu(app, "8", "i")               # strongest associations, ranked by excess
+    assert (ui.last_result.iloc[0]["item_a"], ui.last_result.iloc[0]["excess"]) == ("bread", 0.75)
 
 
 def test_pair_check_and_bfs(app):

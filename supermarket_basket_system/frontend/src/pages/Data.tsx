@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, EXPORT_DATASETS, type ExportDataset } from "../api/client";
+import { api, download, EXPORT_DATASETS, type ExportDataset } from "../api/client";
 import type { ImportReport } from "../api/types";
 import Basket3D from "../components/Basket3D";
 import ErrorNotice from "../components/ErrorNotice";
+import { useUser } from "../auth";
 import { useApi } from "../hooks/useApi";
 import { itemIcon } from "../itemIcons";
 import { Loaded } from "./Overview";
@@ -28,6 +29,7 @@ const DATASET_NAMES: Record<ExportDataset, string> = {
 };
 
 export default function Data({ member }: { member: string | null }) {
+  const user = useUser();
   const [draft, setDraft] = useState<Filters>({ ...EMPTY, member: member ?? "" });
   const [filters, setFilters] = useState<Filters>(draft);
   const [offset, setOffset] = useState(0);
@@ -156,7 +158,7 @@ export default function Data({ member }: { member: string | null }) {
 
       <div className="data-tools">
         <Downloads />
-        <Reimport onDone={() => setReload((r) => r + 1)} />
+        {user.role === "manager" && <Reimport onDone={() => setReload((r) => r + 1)} />}
       </div>
     </div>
   );
@@ -202,6 +204,12 @@ function BasketDetail({ id, onClose }: { id: number; onClose: () => void }) {
 
 function Downloads() {
   const [dataset, setDataset] = useState<ExportDataset>("items");
+  const [error, setError] = useState<Error | null>(null);
+  // Plain links can't send the sign-in token, so files are fetched and then saved.
+  const save = (url: string, name: string) => {
+    setError(null);
+    download(url, name).catch((e: Error) => setError(e));
+  };
   return (
     <section className="panel">
       <h2 className="panel-title">Download</h2>
@@ -216,14 +224,15 @@ function Downloads() {
             ))}
           </select>
         </label>
-        <a className="btn btn-primary btn-small" href={api.exportCsvUrl(dataset)} download>
+        <button type="button" className="btn btn-primary btn-small" onClick={() => save(api.exportCsvUrl(dataset), `${dataset}.csv`)}>
           Download CSV
-        </a>
+        </button>
       </div>
       <p className="download-note muted">Or every table in one workbook:</p>
-      <a className="btn btn-ghost btn-small" href={api.exportXlsxUrl()} download>
+      <button type="button" className="btn btn-ghost btn-small" onClick={() => save(api.exportXlsxUrl(), "basket_report.xlsx")}>
         Download Excel report
-      </a>
+      </button>
+      {error && <ErrorNotice what="the download" error={error} />}
     </section>
   );
 }

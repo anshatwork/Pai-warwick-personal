@@ -49,11 +49,14 @@ The code cites these as `[R#]` in comments and docstrings. They are Harvard-like
 - **[R21]** van Rossum, G. (1998) *Python Patterns — Implementing Graphs*. https://www.python.org/doc/essays/graphs/
 - **[R22]** Cormen, T.H. *et al.* (2022) *Introduction to Algorithms*. 4th edn. Chapter 20 (Elementary graph algorithms: representations, BFS, DFS).
 - **[R23]** Python Wiki (n.d.) *TimeComplexity*. https://wiki.python.org/moin/TimeComplexity
+- **[R36]** Cormen, T.H. *et al.* (2022) *Introduction to Algorithms*. 4th edn. Cambridge, MA: MIT Press. Chapter 19 (Data structures for disjoint sets: union by rank/size, path compression) and Chapter 21 (Minimum spanning trees: Kruskal's algorithm). **Check the chapter numbers against your copy** (they are 21 and 23 in the 3rd edition).
 
 ## Market basket analysis and association rules
 - **[R24]** Agrawal, R., Imieliński, T. and Swami, A. (1993) 'Mining association rules between sets of items in large databases', *Proceedings of the 1993 ACM SIGMOD International Conference on Management of Data*, pp. 207–216. doi:10.1145/170036.170072
 - **[R25]** Agrawal, R. and Srikant, R. (1994) 'Fast algorithms for mining association rules', *Proceedings of the 20th VLDB Conference*, pp. 487–499. https://www.vldb.org/conf/1994/P487.PDF
+  p. 487 (Introduction) lists "catalog design, add-on sales, store layout, and customer segmentation" as applications of association rules (checked 11 December 2026). Cited for the layout insights page.
 - **[R26]** Tan, P.-N., Steinbach, M., Karpatne, A. and Kumar, V. (2019) *Introduction to Data Mining*. 2nd edn. Pearson. Chapter 5: Association Analysis. Book site: https://www-users.cse.umn.edu/~kumar001/dmbook/index.php
+- **[R36]** Piatetsky-Shapiro, G. (1991) 'Discovery, analysis, and presentation of strong rules', in Piatetsky-Shapiro, G. and Frawley, W.J. (eds) *Knowledge Discovery in Databases*. Menlo Park, CA: AAAI Press / MIT Press, pp. 229–248. (Source of the leverage measure, support(A,B) − support(A)·support(B); "excess" in the code is leverage × N.)
 
 ## Statement on AI assistance
 An AI assistant (Claude, Anthropic) generated this starter code and documentation as a scaffold. Before you submit:

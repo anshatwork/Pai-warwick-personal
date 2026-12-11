@@ -3,7 +3,12 @@
 The co-occurrence network uses NetworkX for layout if installed [R31],
 otherwise a simple circular layout computed with trigonometry, so the core
 system has no hard dependency on a graph library. Edge width is proportional
-to weight and the strongest edges are highlighted, as the brief asks.
+to the ranking score and the strongest edges are highlighted, as the brief asks.
+
+By default the network shows the pairs most *above chance* (excess, see
+cooccurrence_graph.py), not the pairs with the most shared baskets: on the
+module dataset those are all below chance (lift < 1) and only show which
+items are popular.
 """
 
 from __future__ import annotations
@@ -68,14 +73,24 @@ class VisualisationService:
         ax.set(title="Basket size distribution", xlabel="Distinct items in basket", ylabel="Baskets")
         return self._save(fig, "basket_sizes")
 
-    def network(self, graph: ItemCooccurrenceGraph, max_edges: int = 25, highlight: int = 5,
-                focus_item: str | None = None) -> Path:
-        """Draw the strongest edges (optionally only those touching ``focus_item``)."""
-        edges = list(graph.edges())
-        if focus_item:
-            edges = [e for e in edges if focus_item in e[:2]]
+    @staticmethod
+    def select_edges(graph: ItemCooccurrenceGraph, max_edges: int = 25, focus_item: str | None = None,
+                     rank_by: str = "excess") -> list[tuple[str, str, float]]:
+        """The edges to draw as (a, b, score), strongest first. With rank_by
+        'excess' or 'lift' only pairs above chance qualify. O(E log E)."""
+        edges = [(a, b, float(w) if rank_by == "count" else graph.score(a, b, rank_by))
+                 for a, b, w in graph.edges() if not focus_item or focus_item in (a, b)]
+        if rank_by != "count":
+            threshold = 1.0 if rank_by == "lift" else 0.0
+            edges = [e for e in edges if e[2] > threshold]
         edges.sort(key=lambda e: (-e[2], e[0], e[1]))
-        edges = edges[:max_edges]
+        return edges[:max_edges]
+
+    def network(self, graph: ItemCooccurrenceGraph, max_edges: int = 25, highlight: int = 5,
+                focus_item: str | None = None, rank_by: str = "excess") -> Path:
+        """Draw the strongest edges (optionally only those touching ``focus_item``),
+        ranked by ``rank_by``: excess (default), lift or count."""
+        edges = self.select_edges(graph, max_edges, focus_item, rank_by)
         fig, ax = plt.subplots(figsize=(11, 9))
         if not edges:
             ax.text(0.5, 0.5, "No edges to draw", ha="center")
@@ -98,7 +113,9 @@ class VisualisationService:
         title = "Item co-occurrence network"
         if focus_item:
             title += f" around '{focus_item}'"
-        ax.set_title(f"{title}\n(top {len(edges)} edges; red = {highlight} strongest; node size = popularity)")
+        measure = {"excess": "shared baskets above chance", "lift": "lift", "count": "shared baskets"}[rank_by]
+        ax.set_title(f"{title}\n(top {len(edges)} edges by {measure}; red = {highlight} strongest; "
+                     "node size = popularity)")
         ax.axis("off")
         return self._save(fig, "cooccurrence_network")
 
@@ -112,5 +129,32 @@ class VisualisationService:
             if nx.is_connected(g):
                 layout = nx.spring_layout(g, seed=42, weight="weight", k=2 / math.sqrt(len(nodes)))
                 return {k: (float(v[0]), float(v[1])) for k, v in layout.items()}
-        step = 2 * math.pi / len(nodes)
-        return {n: (math.cos(i * step), math.sin(i * step)) for i, n in enumerate(nodes)}
+        order = VisualisationService.ring_order(nodes, edges)
+        step = 2 * math.pi / len(order)
+        return {n: (math.cos(i * step), math.sin(i * step)) for i, n in enumerate(order)}
+
+    @staticmethod
+    def ring_order(nodes: list[str], edges: list[tuple[str, str, float]]) -> list[str]:
+        """Nodes in depth-first order over the drawn edges, so linked items sit
+        next to each other on the ring and lines cross less. Components are
+        visited largest first. O(V + E) plus sorting each neighbour list."""
+        adj: dict[str, list[str]] = {n: [] for n in nodes}
+        for a, b, _ in edges:
+            adj[a].append(b)
+            adj[b].append(a)
+        start_order = sorted(nodes, key=lambda n: (-len(adj[n]), n))
+        seen: set[str] = set()
+        order: list[str] = []
+        for root in start_order:
+            if root in seen:
+                continue
+            stack = [root]
+            seen.add(root)
+            while stack:
+                node = stack.pop()
+                order.append(node)
+                for nbr in sorted(adj[node], reverse=True):  # pops alphabetically
+                    if nbr not in seen:
+                        seen.add(nbr)
+                        stack.append(nbr)
+        return order

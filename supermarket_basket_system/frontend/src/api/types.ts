@@ -28,15 +28,20 @@ export type BasketLine = {
 
 export type RecordPage = { total: number; limit: number; offset: number; items: BasketLine[] };
 
-export type AlsoBought = { item: string; co_baskets: number; confidence: number; lift: number };
-export type Recommendation = { item: string; score: number; co_baskets: number; lift: number };
+/** `excess` = shared baskets above what chance predicts; negative means below chance. */
+export type AlsoBought = { item: string; co_baskets: number; confidence: number; lift: number; excess: number };
+export type Recommendation = { item: string; score: number; co_baskets: number; lift: number; excess: number };
 export type RelatedItem = { item: string; hops_from_start: number };
-export type ItemPair = { item_a: string; item_b: string; baskets: number; support: number; lift: number };
+export type ItemPair = { item_a: string; item_b: string; baskets: number; support: number; lift: number; excess: number };
+/** How pairs are ranked: most shared baskets, highest lift, or most baskets above chance. */
+export type PairRanking = "count" | "lift" | "excess";
 
 export type PairCheck = {
   item_a: string;
   item_b: string;
   co_baskets: number;
+  expected_co_baskets: number;
+  excess: number;
   support: number;
   confidence_a_to_b: number;
   confidence_b_to_a: number;
@@ -70,4 +75,96 @@ export type ImportReport = {
   rows_out: number;
   policy: string;
   baskets: number;
+};
+
+// ---- accounts and sign-in (api/schemas.py) ----
+export type Role = "customer" | "staff" | "manager";
+export type User = {
+  user_id: number;
+  email: string;
+  role: Role;
+  member_id: number | null;
+  display_name: string | null;
+  active: boolean;
+  created_at: string;
+};
+export type SessionOut = { token: string; expires_at: string; user: User };
+export type AuthConfig = { email_code: boolean; google_client_id: string | null };
+export type AuditEntry = { audit_id: number; at: string; user_id: number | null; email: string | null; action: string; detail: string };
+
+// ---- data fixes ----
+export type RejectedRow = {
+  row_id: number;
+  line_no: number;
+  member_raw: string;
+  date_raw: string;
+  item_raw: string;
+  reason: string;
+  status: "open" | "fixed" | "discarded";
+  transaction_id: number | null;
+  resolved_by: number | null;
+  resolved_at: string | null;
+};
+export type RejectedSummary = { counts: Record<RejectedRow["status"], number>; rows: RejectedRow[] };
+export type SimilarItems = {
+  item_a: string;
+  item_b: string;
+  similarity: number;
+  baskets_a: number;
+  baskets_b: number;
+  suggested_target: string;
+};
+export type MergeResult = { source: string; target: string; lines_moved: number };
+
+// ---- deals ----
+export type DealKind = "bundle" | "slow_mover" | "winback";
+export type DealStatus = "active" | "paused" | "ended";
+export type DealSuggestion = {
+  kind: DealKind;
+  trigger_item: string | null;
+  target_item: string;
+  discount_pct: number;
+  title: string;
+  co_baskets: number;
+  confidence: number;
+  lift: number;
+  est_reach: number;
+  est_extra_sales: number;
+  why: string;
+};
+export type Deal = {
+  deal_id: number;
+  kind: DealKind;
+  trigger_item: string | null;
+  target_item: string;
+  discount_pct: number;
+  title: string;
+  status: DealStatus;
+  est_reach: number;
+  est_extra_sales: number;
+  created_by: number | null;
+  created_at: string;
+};
+export type MemberDeal = Deal & { relevance: number; reason: string };
+export type MemberProfile = { member_id: number; baskets: number; favourites: ItemFrequency[] };
+
+// ---- store layout (api/schemas.py LayoutReport) ----
+export type LayoutLink = {
+  item_a: string;
+  item_b: string;
+  co_baskets: number;
+  lift: number;
+  confidence_a_to_b: number;
+  confidence_b_to_a: number;
+};
+export type LayoutZone = { zone: number; items: string[]; links: LayoutLink[]; mean_lift: number; reach_at_least: number };
+export type Anchor = { item: string; baskets: number; share: number };
+export type LayoutReport = {
+  baskets: number;
+  items: number;
+  candidate_links: number;
+  items_in_zones: number;
+  pairs: LayoutLink[];
+  zones: LayoutZone[];
+  anchors: Anchor[];
 };

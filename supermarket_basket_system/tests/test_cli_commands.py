@@ -164,6 +164,15 @@ def test_report_save_names_the_file_after_the_report(run):
 def test_also_bought_normalises_name_and_ranks(run):
     code, out, _ = run("also-bought", "  BREAD ")
     assert code == 0 and out.splitlines()[1].split()[0] == "butter"
+    code, out, _ = run("also-bought", "milk", "--by", "count")
+    assert code == 0 and "excess" in out.splitlines()[0]
+
+
+def test_associations_counts_pairs_above_chance(run):
+    # 5 pairs; bread+butter, bread+jam and butter+jam have lift 4/3, the two milk pairs 2/3.
+    code, out, _ = run("associations", "--min-support", "1")
+    assert code == 0
+    assert out.splitlines()[1].split() == ["1", "5", "3", "2", "0.6"]
 
 
 def test_unknown_item_is_an_error_not_an_empty_table(run):
@@ -235,3 +244,20 @@ def test_charts_and_exports(run):
     assert saved_path(out).suffix == ".xlsx"
     _, out, _ = run("export", "csv")
     assert out.count("saved ") >= 9
+
+
+def test_user_commands_work_on_an_empty_database(empty_cli):
+    code, out, _ = empty_cli("user", "add", "Boss@Shop.test", "--role", "manager")
+    assert code == 0 and "boss@shop.test as manager" in out
+    code, token, _ = empty_cli("user", "token", "boss@shop.test")
+    assert code == 0 and len(token) > 30
+    assert empty_cli("user", "add", "boss@shop.test")[0] == 1          # duplicate email
+    assert empty_cli("user", "token", "nobody@shop.test")[0] == 1      # unknown account
+    assert empty_cli("user", "add", "not-an-email")[0] == 1
+
+
+def test_seed_customers_after_import(empty_cli):
+    empty_cli("import")
+    code, out, _ = empty_cli("user", "seed-customers")
+    assert code == 0 and "Created 3" in out
+    assert "member3@example.com" in empty_cli("user", "list")[1]

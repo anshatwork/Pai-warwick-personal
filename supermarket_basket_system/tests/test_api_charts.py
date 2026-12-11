@@ -27,3 +27,9 @@ def test_bad_chart_requests(client):
 
 def test_chart_on_empty_database_is_409(tmp_path):
     assert client_for(make_config(tmp_path)).get("/api/charts/top-items.png").status_code == 409
+
+
+def test_network_ranking_option(client):
+    for by in ("excess", "lift", "count"):
+        assert client.get("/api/charts/network.png", params={"by": by}).status_code == 200
+    assert client.get("/api/charts/network.png", params={"by": "confidence"}).status_code == 422

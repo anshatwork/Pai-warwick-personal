@@ -97,8 +97,18 @@ def test_get_basket_and_missing_basket(client):
 # Tiny dataset baskets: {bread, butter, milk}, {bread, butter}, {bread, butter, jam}, {milk}.
 def test_also_bought_ranks_butter_first_for_bread(client):
     body = client.get("/api/items/BREAD/also-bought", params={"k": 2}).json()
-    assert body[0] == {"item": "butter", "co_baskets": 3, "confidence": 1.0, "lift": 1.333}
+    assert body[0] == {"item": "butter", "co_baskets": 3, "confidence": 1.0, "lift": 1.333, "excess": 0.75}
     assert len(body) == 2
+
+
+def test_also_bought_default_ranks_by_excess_and_accepts_other_rankings(client):
+    # bread's partners: butter (+0.75 above chance), jam (+0.25), milk (-0.5).
+    by_excess = client.get("/api/items/bread/also-bought").json()
+    assert [r["item"] for r in by_excess] == ["butter", "jam", "milk"]
+    assert by_excess[-1]["excess"] == -0.5
+    shared = client.get("/api/items/bread/also-bought", params={"min_baskets": 2}).json()
+    assert [r["item"] for r in shared] == ["butter"]
+    assert client.get("/api/items/bread/also-bought", params={"by": "popularity"}).status_code == 422
 
 
 def test_unknown_item_is_404(client):
@@ -110,15 +120,22 @@ def test_unknown_item_is_404(client):
 def test_recommendations_and_missing_items_param(client):
     body = client.get("/api/recommendations", params={"items": ["milk"]}).json()
     assert {r["item"] for r in body} == {"bread", "butter"}
-    assert body[0]["score"] == 0.5
+    # Default ranking is excess: milk shares 1 basket with each, 1.5 were expected by chance.
+    assert body[0]["score"] == -0.5 and body[0]["excess"] == -0.5
+    by_confidence = client.get("/api/recommendations", params={"items": ["milk"], "by": "confidence"}).json()
+    assert by_confidence[0]["score"] == 0.5
     assert client.get("/api/recommendations").status_code == 422
 
 
 def test_top_pairs_and_pair_check(client):
     assert client.get("/api/pairs/top", params={"k": 1}).json() == [
-        {"item_a": "bread", "item_b": "butter", "baskets": 3, "support": 0.75, "lift": 1.333}]
+        {"item_a": "bread", "item_b": "butter", "baskets": 3, "support": 0.75, "lift": 1.333, "excess": 0.75}]
+    lift_ranked = client.get("/api/pairs/top", params={"k": 5, "by": "lift"}).json()
+    assert [p["lift"] for p in lift_ranked] == sorted((p["lift"] for p in lift_ranked), reverse=True)
+    assert client.get("/api/pairs/top", params={"by": "confidence"}).status_code == 422
     check = client.get("/api/pairs/check", params={"a": "bread", "b": "butter"}).json()
     assert check["often_bought_together"] is True
+    assert (check["expected_co_baskets"], check["excess"]) == (2.25, 0.75)
     assert client.get("/api/pairs/check", params={"a": "milk", "b": "jam"}).json()["co_baskets"] == 0
 
 
